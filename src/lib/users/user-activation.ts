@@ -53,9 +53,15 @@ const RETAINED_RECORD_REFS: ReadonlyArray<readonly [string, string]> = [
   ['approvals', 'approver_id'],
   ['attendance_records', 'user_id'],
   ['leave_requests', 'user_id'],
+  // 대량이체 공용 장부(068 이후 관리자·대표 공용) — 작성자 행을 지우면 장부가 통째로 사라진다(075 가 DB 에서도 RESTRICT)
+  ['transfer_payees', 'created_by'],
+  ['transfer_items', 'created_by'],
+  ['fixed_expenses', 'created_by'],
+  ['fixed_expense_settings', 'created_by'],
+  ['monthly_expenses', 'created_by'],
 ];
 
-/** 영구 삭제하면 사라지는 결재·근태 기록 수. RLS를 피하도록 service role 클라이언트로 호출한다. 조회 실패는 throw. */
+/** 영구 삭제하면 사라지는 결재·근태·공용 장부 기록 수. RLS를 피하도록 service role 클라이언트로 호출한다. 조회 실패는 throw. */
 export async function countUserRetainedRecords(admin: SupabaseClient, userId: string): Promise<number> {
   const counts = await Promise.all([
     countLockedDocumentReferences(admin, ['created_by'], userId),

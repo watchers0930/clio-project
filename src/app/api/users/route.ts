@@ -331,11 +331,11 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: false, error: '자기 자신은 삭제할 수 없습니다.' }, { status: 400 });
     }
 
-    // 결재·근태 기록이 있으면 영구 삭제 불가(CASCADE로 증적 소실) — 정리 작업보다 먼저 확인
+    // 결재·근태·공용 장부 기록이 있으면 영구 삭제 불가(CASCADE로 증적·장부 소실) — 정리 작업보다 먼저 확인
     const adminClient = createAdminSupabaseClient();
     const retained = await countUserRetainedRecords(adminClient, id);
     if (retained > 0) {
-      return NextResponse.json({ success: false, error: `결재·근태 기록(${retained}건)이 있는 사용자는 삭제할 수 없습니다. 비활성화를 사용해주세요.` }, { status: 409 });
+      return NextResponse.json({ success: false, error: `결재·근태·대량이체 장부 기록(${retained}건)이 있는 사용자는 삭제할 수 없습니다. 비활성화를 사용해주세요.` }, { status: 409 });
     }
 
     // 채널 멤버십 제거
@@ -347,6 +347,10 @@ export async function DELETE(request: NextRequest) {
     if (error) {
       if (isLockedDocumentError(error)) {
         return NextResponse.json({ success: false, error: '결재 기록이 있는 사용자는 삭제할 수 없습니다. 비활성화를 사용해주세요.' }, { status: 409 });
+      }
+      // 075 RESTRICT(사전 확인 이후 동시에 장부 행이 생긴 경우의 최종 방어)
+      if (error.code === '23503') {
+        return NextResponse.json({ success: false, error: '이 사용자가 작성한 공용 장부 기록이 있어 삭제할 수 없습니다. 비활성화를 사용해주세요.' }, { status: 409 });
       }
       return NextResponse.json({ success: false, error: '사용자 삭제 실패: ' + error.message }, { status: 500 });
     }
