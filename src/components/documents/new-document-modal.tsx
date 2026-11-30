@@ -9,20 +9,9 @@ import { NewDocumentSourceStep } from '@/components/documents/new-document-sourc
 import { NewDocumentContractStep } from '@/components/documents/new-document-contract-step';
 import { NewDocumentConfirmStep } from '@/components/documents/new-document-confirm-step';
 import { NewDocumentResultStep } from '@/components/documents/new-document-result-step';
+import { getAllowedOutputFormats } from '@/components/documents/document-output-formats';
 
-function getAllowedOutputFormats(templateFile: TemplateItem['templateFile'] | null, isContract: boolean, templateMode?: string, templateName?: string) {
-  if (isContract) return ['hwpx'] as const;
-  if (templateName && /재직\s*증명서/.test(templateName)) return ['pdf'] as const;
-  if (templateMode === 'html-template') return ['docx', 'pdf'] as const;
-  if (!templateFile?.name) return ['docx', 'pdf', 'xlsx', 'pptx'] as const;
-
-  const ext = templateFile.name.split('.').pop()?.toLowerCase() ?? '';
-  if (ext === 'docx' || ext === 'dotx') return ['docx', 'pdf'] as const;
-  if (ext === 'hwpx' || ext === 'hwp') return ['hwpx', 'pdf'] as const;
-  if (ext === 'xlsx' || ext === 'xls') return ['xlsx'] as const;
-  if (ext === 'pptx' || ext === 'ppt') return ['pptx'] as const;
-  return ['docx', 'pdf', 'xlsx', 'pptx'] as const;
-}
+// 출력 포맷 규칙은 생성 hook 과 같은 공용 함수를 쓴다(복사본이 있으면 화면과 생성 요청 규칙이 갈린다)
 
 interface NewDocumentModalProps {
   open: boolean;

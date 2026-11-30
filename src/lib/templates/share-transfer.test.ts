@@ -73,3 +73,13 @@ test("빌트인 A4 계약서는 구조화 계약서(HWPX 강제) 경로가 아�
   assert.equal(isContractTemplate("용역 계약"), true);
   assert.equal(isShareTransferTemplateName("주식양수도 검토 보고서"), false);
 });
+
+test("PDF 전용 양식 — 재직증명서·주식양수도계약서는 화면 출력 포맷이 PDF 하나뿐, 다른 양식은 그대로", async () => {
+  const { isPdfOnlyTemplateName } = await import("./output-format-rules");
+  const { getAllowedOutputFormats } = await import("@/components/documents/document-output-formats");
+  assert.equal(isPdfOnlyTemplateName("주식양수도계약서"), true);
+  assert.equal(isPdfOnlyTemplateName("재직증명서"), true);
+  assert.equal(isPdfOnlyTemplateName("표준근로계약서"), false);
+  assert.deepEqual(getAllowedOutputFormats(null, false, "html-template", "주식양수도계약서"), ["pdf"]);
+  assert.deepEqual(getAllowedOutputFormats(null, false, "html-template", "표준근로계약서"), ["docx", "pdf"]);
+});

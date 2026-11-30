@@ -33,6 +33,7 @@ import {
 import { getWorklogDocumentTitle, isWorklogTemplateName } from '@/lib/templates/worklog';
 import { isProposalTemplateName } from '@/lib/templates/proposal';
 import { signatureBufferToDataUrl } from '@/lib/utils/signature-data-url';
+import { isPdfOnlyTemplateName } from '@/lib/templates/output-format-rules';
 import { isCompanyIssuedTemplateName, loadCompanySeal, pickSignatureSlotImage } from '@/lib/settings/company-seal';
 
 
@@ -109,6 +110,11 @@ export async function generateDocument(request: NextRequest) {
     let referenceSections: Map<string, string> | null = null;
     if (referenceDocId && isProposalTemplate) {
       referenceSections = await loadReferenceContent(supabase, referenceDocId);
+    }
+
+    // PDF 전용 빌트인 양식(재직증명서·주식양수도계약서) — 화면 규칙과 같은 공용 함수로 서버에서도 거부
+    if (isPdfOnlyTemplateName(templateName) && format !== 'pdf') {
+      return NextResponse.json({ error: `${templateName}은(는) PDF로만 생성할 수 있습니다.` }, { status: 400 });
     }
 
     if (templateFileName) {

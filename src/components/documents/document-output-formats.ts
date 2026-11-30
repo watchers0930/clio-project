@@ -1,5 +1,6 @@
 import type { TemplateItem as Template } from '@/components/documents/page-types';
 import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
+import { isPdfOnlyTemplateName } from '@/lib/templates/output-format-rules';
 
 export type AllowedOutputFormat = 'docx' | 'hwpx' | 'pdf' | 'xlsx' | 'pptx';
 
@@ -15,7 +16,7 @@ export function interpolateFieldDefaultValue(value: string, inputs: Record<strin
 
 export function getAllowedOutputFormats(templateFile: Template['templateFile'] | null | undefined, isContract: boolean, templateMode?: string, templateName?: string): AllowedOutputFormat[] {
   if (isContract) return ['hwpx'];
-  if (templateName && /재직\s*증명서/.test(templateName)) return ['pdf'];
+  if (isPdfOnlyTemplateName(templateName)) return ['pdf'];
   if (templateMode === 'html-template') return ['docx', 'pdf'];
   if (!templateFile?.name) return ['docx', 'pdf', 'xlsx', 'pptx'];
 
