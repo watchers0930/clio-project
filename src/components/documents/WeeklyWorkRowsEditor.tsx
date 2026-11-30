@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo } from 'react';
+// 서버 PATCH 검증도 같은 파서를 쓰므로 lib에 둔다(work_rows 구조 계약 단일 출처)
+import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
 
 export interface WorkRow {
   date: string;
@@ -12,43 +14,6 @@ export interface WorkRow {
 const EMPTY: WorkRow = { date: '', content: '', progress: '', note: '' };
 const isBlank = (r: WorkRow) =>
   !r.date?.trim() && !r.content?.trim() && !r.progress?.trim() && !r.note?.trim();
-
-/**
- * work_rows(JSON 문자열)를 구조 검증하며 파싱한다. 공용 계약(§2.3): 값은 WorkRow 객체 배열이며
- * date/content/progress/note는 모두 문자열이다.
- *
- * - 빈 문자열/공백 → 정상 빈 배열(생성 초기·전체 삭제).
- * - JSON 오류·배열 아님·행이 객체 아님·null 행·필드 비문자열(숫자 등) → ok:false.
- *   손상 데이터를 빈 배열로 오인해 덮어쓰거나(유실), null 행 렌더로 크래시하는 것을 막는다.
- */
-export function parseWorkRows(
-  value: string,
-): { ok: true; rows: WorkRow[] } | { ok: false } {
-  const trimmed = (value ?? '').trim();
-  if (!trimmed) return { ok: true, rows: [] };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return { ok: false };
-  }
-  if (!Array.isArray(parsed)) return { ok: false };
-  const rows: WorkRow[] = [];
-  for (const item of parsed) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return { ok: false };
-    const r = item as Record<string, unknown>;
-    if (
-      typeof r.date !== 'string' ||
-      typeof r.content !== 'string' ||
-      typeof r.progress !== 'string' ||
-      typeof r.note !== 'string'
-    ) {
-      return { ok: false };
-    }
-    rows.push({ date: r.date, content: r.content, progress: r.progress, note: r.note });
-  }
-  return { ok: true, rows };
-}
 
 /**
  * 주간업무 '금주 업무' 표의 동적 행 에디터.

@@ -13,7 +13,7 @@ import { renderDocument } from "@/lib/renderers";
 import { buildDocumentInsertPayload, type VersionFields } from "./context";
 import { buildDocumentSummary } from "./form-overrides";
 import { isLeaveApplicationTemplateName } from "@/lib/templates/leave-application";
-import { serializeInputsComment } from "@/lib/documents/embedded-inputs";
+import { serializeInputsComment, serverTemplateNameFor } from "@/lib/documents/embedded-inputs";
 import { scheduleDocumentEmbedding } from "@/lib/ai/embed-document";
 import {
   linkGeneratedLeave,
@@ -94,6 +94,8 @@ export async function saveMarkdown(input: SaveMarkdownInput) {
     originDocumentId,
     originContext,
     outputFormat: format,
+    // 위와 같은 규칙으로 서버가 양식명을 확정(AI 본문·입력값에 섞인 값은 무시)
+    serverTemplateName: serverTemplateNameFor(templateId, templateName),
   });
   const { data: newDoc, error } = await supabase
     .from("documents")

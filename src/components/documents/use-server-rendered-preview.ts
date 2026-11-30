@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { resolveDocumentInputForm } from '@/lib/documents/resolve-input-form';
+import { resolveDocumentTemplate } from '@/lib/templates/resolve-document-template';
 
 interface ServerRenderTarget {
   id: string;
@@ -11,11 +11,6 @@ interface ServerRenderTarget {
   content?: string;
 }
 
-// 빌트인 양식(template_id가 FK 제약으로 null 저장되는)을 제목으로 식별.
-// download inline 렌더가 제목으로 번들을 복원하므로 이 문서도 서버 양식 렌더 대상이다.
-// 업무일지는 입력값 편집·서버 inline 렌더 대상이므로 판별에 포함한다(기존 누락 보완).
-export const BUILTIN_FORM_TITLE_RE = /주간\s*업무|품의서|휴가원|재직\s*증명서|근로계약서|주식\s*양수도\s*계약서|업무\s*일지|업무일지/;
-const EMBEDDED_INPUTS_RE = /^<!--(?:PROPOSAL_INPUTS|DOCUMENT_INPUTS):/;
 
 interface ServerRenderedPreview {
   html: string;
@@ -44,20 +39,11 @@ export function useServerRenderedPreview(
   const [reloadKey, setReloadKey] = useState(0);
   const refetch = useCallback(() => setReloadKey((k) => k + 1), []);
 
-  // templateId가 있거나, 빌트인 양식(DOCUMENT_INPUTS 임베드)이면 서버 양식 렌더.
-  // 식별은 제목 매칭(품의서·근로계약서 등 폭넓은 빌트인) 또는 공용 resolver(ID/메타로 복원 가능한
-  // 4양식) 중 하나면 충족한다. BE의 inline 렌더도 같은 resolver를 우선 사용하므로, 제목을 바꾼
-  // 재직증명서 등도 서버 렌더 대상으로 연결된다(제목 의존 한계 보완).
+  // templateId가 있거나, 빌트인 양식이면 서버 양식 렌더. 빌트인 판정은 서버 다운로드와 같은
+  // 단일 판정 함수(저장된 양식명 → 레거시 제목 폴백)만 쓴다 — 제목 정규식으로 따로 판정하지 않는다.
   const isBuiltinForm =
-    !doc?.templateId &&
-    EMBEDDED_INPUTS_RE.test(doc?.content ?? '') &&
-    (BUILTIN_FORM_TITLE_RE.test(doc?.title ?? '') ||
-      resolveDocumentInputForm({
-        title: doc?.title ?? '',
-        templateId: doc?.templateId ?? null,
-        templateName: doc?.template ?? null,
-        content: doc?.content ?? '',
-      }).ok);
+    !!doc && !doc.templateId &&
+    resolveDocumentTemplate({ title: doc.title, template_id: null, content: doc.content ?? '' }).kind === 'builtin';
   const enabled = !!doc && doc.template !== '제안서' && (!!doc.templateId || isBuiltinForm);
   const docId = doc?.id ?? '';
   // content가 저장으로 갱신되면 refetch → "저장 후 반영"

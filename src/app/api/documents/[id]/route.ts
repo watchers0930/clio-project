@@ -10,7 +10,9 @@ import { getAuthUserId } from '@/lib/auth-helper';
 import { scheduleDocumentEmbedding } from '@/lib/ai/embed-document';
 import { canAccessDocument, canManageDocument, getUserRoleInfo } from '@/lib/permissions';
 import { loadDocumentDetail } from '@/lib/documents/document-detail-ops';
-import { composeInputsContent, splitInputsContent } from '@/lib/documents/embedded-inputs';
+import { composeInputsContent, inputValuesRecord, preserveServerOwnedInputs, readDocumentInputs, splitInputsContent } from '@/lib/documents/embedded-inputs';
+import { resolveDocumentInputForm } from '@/lib/documents/resolve-input-form';
+import { validateDocumentInputs } from '@/lib/documents/input-validation';
 
 export async function GET(
   _request: NextRequest,
@@ -98,7 +100,7 @@ export async function PATCH(
     }
 
     // 현재 상태 기준 전환 규칙(DB 트리거 052와 동일) — 결재 상태 위조·결재 중 문서 수정 차단
-    const { data: current } = await supabase.from('documents').select('status').eq('id', id).maybeSingle();
+    const { data: current } = await supabase.from('documents').select('status, title, template_id, content, input_values').eq('id', id).maybeSingle();
     if (!current) {
       return NextResponse.json<ApiResponse>({ success: false, error: '문서를 찾을 수 없습니다.' }, { status: 404 });
     }
@@ -112,7 +114,14 @@ export async function PATCH(
     if (updates.content !== undefined) {
       const split = splitInputsContent(updates.content);
       dbUpdates.content = split.content;
-      if (split.inputValues) dbUpdates.input_values = split.inputValues;
+      if (split.inputValues) {
+        const prev = readDocumentInputs(current);
+        // 양식명은 서버 소유 — 주석으로 바꾸거나 지우거나 새로 넣어도 현재 값으로 되돌린다(DB 076 트리거와 같은 규칙)
+        const nextInputs = preserveServerOwnedInputs(prev.hasInputs ? prev.inputs : null, split.inputValues);
+        const invalid = inputsViolation(current, prev.hasInputs ? prev.inputs : null, nextInputs);
+        if (invalid) return NextResponse.json(invalid, { status: 400 });
+        dbUpdates.input_values = nextInputs;
+      }
     }
 
     const { data, error } = await supabase
@@ -147,6 +156,41 @@ export async function PATCH(
   } catch {
     return NextResponse.json<ApiResponse>({ success: false, error: '문서 수정에 실패했습니다.' }, { status: 500 });
   }
+}
+
+type CurrentDocument = { title: string | null; template_id: string | null; content: string | null; input_values: unknown };
+
+/**
+ * 입력값 서버 검증(F3-R5) — 입력값이 바뀌었고 문서가 입력값 편집 대상 양식일 때만(입력값을 안 건드린 본문·제목 저장은
+ * 검증하지 않는다 — 옛 미완성 문서의 본문 저장이 막히지 않게). 판정·검증은 화면과 같은 lib 함수.
+ */
+function inputsViolation(current: CurrentDocument, prev: Record<string, string> | null, next: Record<string, string>) {
+  if (prev && sameInputs(prev, next)) return null;
+  const form = resolveDocumentInputForm({
+    title: current.title ?? '',
+    templateId: current.template_id,
+    content: composeInputsContent(current.content, current.input_values),
+    input_values: inputValuesRecord(current.input_values) ?? undefined,
+  });
+  if (!form.ok) return null;
+  // 형식 규칙은 이번에 바뀐 칸만(옛 형식 값이 남은 문서의 다른 칸 수정이 막히지 않게), 필수 누락은 전체
+  const result = validateDocumentInputs(form.form, next, prev);
+  if (result.valid) return null;
+  const error = result.missingLabels.length
+    ? `필수 입력값을 완성해야 합니다: ${result.missingLabels.join(', ')}`
+    : `입력값 형식을 확인해 주세요: ${result.invalidFields.map((f) => f.label).join(', ')}`;
+  return {
+    success: false,
+    error,
+    code: 'invalid_inputs',
+    missingLabels: result.missingLabels,
+    invalidFields: result.invalidFields,
+  };
+}
+
+function sameInputs(a: Record<string, string>, b: Record<string, string>) {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && a[k] === b[k]);
 }
 
 // 문서 삭제는 단건·일괄 모두 /api/documents?id= (documents/route.ts) 한 경로로만 한다 — 같은 규칙의 두 번째 구현이던 DELETE 는 호출처가 없어 제거(11-30)

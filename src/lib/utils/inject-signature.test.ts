@@ -5,7 +5,8 @@ import { appendSignatureHtml, injectSignatureDocx } from "./inject-signature";
 import { signatureBufferToDataUrl } from "./signature-data-url";
 import { renderDocx } from "@/lib/renderers/docx-renderer";
 import { renderPdf } from "@/lib/renderers/pdf-renderer";
-import { renderLatestInputForm } from "@/lib/documents/inline-render";
+import { composeTemplateInputs } from "@/lib/documents/template-render-inputs";
+import { resolveDocumentTemplate } from "@/lib/templates/resolve-document-template";
 import { resolveBuiltinTemplateBundleByName } from "@/lib/templates/builtin";
 import { DEFAULT_THEME } from "@/lib/renderers/types";
 import { injectApprovalSignatures } from "@/lib/approval/inject-signatures";
@@ -66,12 +67,16 @@ test("서명 칸 없는 DOCX — 서명을 넣는다", async () => {
 });
 
 test("입력값이 칸(input_values)에만 있는 휴가원도 양식 미리보기로 그린다 — 060 이후 본문에 주석 없음", async () => {
-  const out = await renderLatestInputForm({
-    document: { title: "휴가원 (2026-11-17 생성)", content: "# 휴가원\n\n본문", template_id: null, input_values: LEAVE_INPUTS },
-    theme: DEFAULT_THEME, companyLogoSrc: "", companyLogoPatternSize: "",
-    authorSignatureSrc: signatureBufferToDataUrl(SIG),
+  const doc = { title: "휴가원 (2026-11-17 생성)", content: "# 휴가원\n\n본문", template_id: null, input_values: LEAVE_INPUTS };
+  const resolved = resolveDocumentTemplate(doc);
+  assert.equal(resolved.kind === "builtin" && resolved.key, "leave-application", "판정 실패면 서명을 덧붙이는 옛 경로로 떨어진다");
+  const out = await renderPdf("# 휴가원\n\n본문", doc.title, DEFAULT_THEME, {
+    templateBundle: leave.bundle, templateName: leave.name,
+    documentInputs: composeTemplateInputs({
+      inputs: LEAVE_INPUTS, isBuiltin: true, signerName: "박세영", companyIssued: false,
+      companySealSrc: "", personalSignatureSrc: signatureBufferToDataUrl(SIG), companyLogoSrc: "", companyLogoPatternSize: "",
+    }),
   });
-  assert.ok(out, "null 이면 서명을 덧붙이는 옛 경로로 떨어진다");
   const html = out.buffer.toString("utf-8");
   assert.match(html, /leave-app/);
   assert.equal(countSig(html), 1);

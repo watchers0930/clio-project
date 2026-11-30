@@ -2,9 +2,8 @@
 
 import { useMemo } from 'react';
 import type { DocumentItem } from '@/components/documents/page-types';
-import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
 import { DocumentInputFields } from '@/components/documents/document-input-fields';
-import { parseWorkRows } from '@/components/documents/WeeklyWorkRowsEditor';
+import { validateDocumentInputs, type InputValidationResult } from '@/lib/documents/input-validation';
 import {
   resolveDocumentInputForm,
   type ResolveInputFormResult,
@@ -48,39 +47,72 @@ export function getInputEditorAvailability(
   return { available: result.ok, reason: reasonMessage(result) };
 }
 
-const isFieldVisible = (field: TemplateFieldDefinition, values: Record<string, string>): boolean => {
-  if (!field.showWhen) return true;
-  const dep = (values[field.showWhen.field] ?? '').trim();
-  if (field.showWhen.equals !== undefined) return dep === field.showWhen.equals;
-  if (field.showWhen.notEquals !== undefined) return dep !== field.showWhen.notEquals;
-  return true;
+const isWorkRowsCorrupt = (result: InputValidationResult) => result.invalidFields.some((f) => f.rule === 'weekly-rows');
+// '__keys'(입력값 개수 초과)는 편집기에서 키를 지울 수 없어 사용자가 고칠 수 없는 오류 → 형식 오류와 다른 문구
+const TOO_MANY_KEYS_KEY = '__keys';
+const formatErrorLabels = (result: InputValidationResult) =>
+  result.invalidFields
+    .filter((f) => f.rule !== 'weekly-rows' && f.key !== TOO_MANY_KEYS_KEY)
+    .map((f) => `${f.label}(형식 오류)`);
+const hasTooManyKeys = (result: InputValidationResult) => result.invalidFields.some((f) => f.key === TOO_MANY_KEYS_KEY);
+const TOO_MANY_KEYS_MESSAGE = '입력값 항목 수가 허용 범위를 넘어 저장할 수 없습니다. 관리자에게 문의하세요.';
+
+const savedInputsOf = (savedContent: string | undefined): Record<string, string> | null => {
+  const parsed = parseEmbeddedInputs(savedContent ?? '');
+  return parsed.ok ? parsed.inputs : null;
 };
 
+// 서버 PATCH의 sameInputs(api/documents/[id]/route.ts)와 같은 비교 — 서버 함수가 route 지역 함수라 화면에 같은 식을 둔다
+function sameInputs(a: Record<string, string>, b: Record<string, string>) {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && a[k] === b[k]);
+}
+
 /**
- * 입력값 검증(필수 누락 + 주간업무 손상)을 공유하는 순수 판정. 입력값 저장 버튼뿐 아니라
- * 모달의 "초안 저장"·"완료 문서로 전환"도 같은 기준을 적용해 검증 우회를 막는다(설계 §6).
+ * 서버 PATCH(inputsViolation)와 같은 조건으로 검증한다.
+ * - 형식·길이 규칙은 저장값에서 바뀐 칸만, 필수 누락은 전체를 본다(옛 형식 값·숨은 조건부 칸은 건드리지 않으면 막지 않음).
+ * - 저장된 입력값과 같으면 막지 않는다(본문·제목만 고친 기존 미완성 문서의 저장, 설계 §3.2-4).
+ *   이때도 result의 필수 누락은 안내 문구로 쓸 수 있게 그대로 돌려준다.
+ */
+function validateAgainstSaved(
+  form: Parameters<typeof validateDocumentInputs>[0],
+  values: Record<string, string>,
+  saved: Record<string, string> | null,
+): { result: InputValidationResult; valid: boolean } {
+  const result = validateDocumentInputs(form, values, saved);
+  return { result, valid: result.valid || (!!saved && sameInputs(saved, values)) };
+}
+
+/**
+ * 입력값 검증 상태. 판정은 서버 PATCH와 같은 lib 함수·조건(validateAgainstSaved)이고, 여기선 문구만 만든다.
+ * 입력값 저장 버튼뿐 아니라 모달의 "초안 저장"·"완료 문서로 전환"도 같은 기준을 적용해 검증 우회를 막는다.
  * - applicable:false = 입력값 편집 대상 양식이 아님 → 검증을 적용하지 않음(valid:true).
+ * - doc.content = 저장된 내용(비교 기준), content = 편집 중 내용
  */
 export function getInputValidationState(
   doc: Pick<DocumentItem, 'title' | 'templateId' | 'template' | 'content'>,
   content: string,
-): { applicable: boolean; valid: boolean; missingLabels: string[] } {
+): { applicable: boolean; valid: boolean; message: string } {
   const resolved = resolveDocumentInputForm({
     title: doc.title,
     templateId: doc.templateId,
     templateName: doc.template,
     content,
   });
-  if (!resolved.ok) return { applicable: false, valid: true, missingLabels: [] };
+  if (!resolved.ok) return { applicable: false, valid: true, message: '' };
   const parsed = parseEmbeddedInputs(content);
-  const values = parsed.ok ? parsed.inputs : {};
-  const missingLabels = resolved.form.fields
-    .filter((field) => field.required && isFieldVisible(field, values) && !values[field.key]?.trim())
-    .map((field) => field.label);
-  if (resolved.form.kind === 'weekly' && !parseWorkRows(values.work_rows ?? '').ok) {
-    missingLabels.push('금주 업무(손상된 데이터)');
-  }
-  return { applicable: true, valid: missingLabels.length === 0, missingLabels };
+  const { result, valid } = validateAgainstSaved(resolved.form, parsed.ok ? parsed.inputs : {}, savedInputsOf(doc.content));
+  if (valid) return { applicable: true, valid, message: '' };
+  const formatIssues = [
+    ...formatErrorLabels(result),
+    ...(isWorkRowsCorrupt(result) ? ['금주 업무(손상된 데이터)'] : []),
+  ];
+  const message = [
+    result.missingLabels.length ? `필수 입력값을 완성해야 합니다: ${result.missingLabels.join(', ')}` : '',
+    formatIssues.length ? `입력 형식을 확인하세요: ${formatIssues.join(', ')}` : '',
+    hasTooManyKeys(result) ? TOO_MANY_KEYS_MESSAGE : '',
+  ].filter(Boolean).join('\n');
+  return { applicable: true, valid, message };
 }
 
 interface DocumentInputEditorProps {
@@ -133,12 +165,12 @@ export function DocumentInputEditor({
     if (result.ok) onChangeContent(result.content);
   };
 
-  const missingRequired = form.fields.filter(
-    (field) => field.required && isFieldVisible(field, values) && !values[field.key]?.trim(),
-  );
-  // 주간업무 손상 work_rows는 저장을 차단한다(정상 새 행으로 덮어쓰기 방지, 설계 §6 Phase 5).
-  const workRowsCorrupt = form.kind === 'weekly' && !parseWorkRows(values.work_rows ?? '').ok;
-  const canSave = !saving && missingRequired.length === 0 && !workRowsCorrupt;
+  // 서버 PATCH와 같은 검증·조건. 주간업무 손상 work_rows도 바뀌었으면 저장 차단(정상 새 행으로 덮어쓰기 방지).
+  const { result: validation, valid } = validateAgainstSaved(form, values, savedInputsOf(viewDoc.content));
+  const formatErrors = formatErrorLabels(validation);
+  const workRowsCorrupt = isWorkRowsCorrupt(validation);
+  const tooManyKeys = hasTooManyKeys(validation);
+  const canSave = !saving && valid;
 
   return (
     <div className="flex h-full min-h-[400px] flex-col gap-4 overflow-y-auto">
@@ -147,7 +179,7 @@ export function DocumentInputEditor({
         {form.kind === 'leave' && (
           <p>문서 입력값만 변경됩니다. 연결된 휴가 신청은 <strong>휴가 관리</strong>에서 수정하세요.</p>
         )}
-        <p>원본 파일(DOCX/HWPX 등) 다운로드 최신화는 후속 범위입니다(레이아웃 미리보기에 우선 반영).</p>
+        <p>저장한 입력값은 레이아웃 보기와 PDF·DOCX 다운로드에 함께 반영됩니다.</p>
       </div>
 
       <DocumentInputFields
@@ -159,16 +191,20 @@ export function DocumentInputEditor({
       />
 
       <div className="sticky bottom-0 flex flex-col gap-2 border-t border-border bg-white pt-3">
-        {missingRequired.length > 0 && (
+        {validation.missingLabels.length > 0 && (
           <p className="text-xs text-danger">
-            필수 항목을 입력하세요: {missingRequired.map((f) => f.label).join(', ')}
+            필수 항목을 입력하세요: {validation.missingLabels.join(', ')}
           </p>
+        )}
+        {formatErrors.length > 0 && (
+          <p className="text-xs text-danger">입력 형식을 확인하세요: {formatErrors.join(', ')}</p>
         )}
         {workRowsCorrupt && (
           <p className="text-xs text-danger">
             금주 업무 데이터가 손상되어 저장할 수 없습니다. 위 표에서 복구 후 다시 시도하세요.
           </p>
         )}
+        {tooManyKeys && <p className="text-xs text-danger">{TOO_MANY_KEYS_MESSAGE}</p>}
         <div className="flex items-center gap-2">
           <button
             type="button"

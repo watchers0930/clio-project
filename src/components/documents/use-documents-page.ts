@@ -19,11 +19,11 @@ import { useFileUpload } from '@/components/documents/use-file-upload';
 import { useGeneratedFileDownload } from '@/components/documents/use-generated-file-download';
 import { useTemplateFieldDefaults } from '@/components/documents/use-template-field-defaults';
 import { useFieldExtraction } from '@/components/documents/use-field-extraction';
+import { useDownloadFormats } from '@/components/documents/use-download-formats';
 export {
   statusColor,
   statusDot,
   FONT_OPTIONS,
-  DOWNLOAD_FORMAT_OPTIONS,
 } from '@/components/documents/document-page-constants';
 
 export function useDocumentsPage() {
@@ -59,7 +59,6 @@ export function useDocumentsPage() {
   const [creationContextTitle, setCreationContextTitle] = useState('');
   const [referenceDocId, setReferenceDocId] = useState<string | null>(null);
   const [selectedFont, setSelectedFont] = useState('맑은 고딕');
-  const [downloadFormat, setDownloadFormat] = useState<string>('docx');
   const [initializedFromQuery, setInitializedFromQuery] = useState(false);
   const [leavePrefillDone, setLeavePrefillDone] = useState(false);
 
@@ -83,13 +82,13 @@ export function useDocumentsPage() {
     handleComplete,
     handleRevertToDraft,
     handleDownload,
+    handleVersionDownload,
     handleDownloadAiContext,
     handleViewerClose,
   } = useDocumentViewerActions({
     docs,
     setDocs,
     selectedFont,
-    downloadFormat,
     toast,
     openConfirm,
     closeConfirm,
@@ -140,11 +139,9 @@ export function useDocumentsPage() {
     toast,
   });
 
-  useEffect(() => {
-    if (viewDoc?.template === '제안서' && downloadFormat !== 'pdf') {
-      setDownloadFormat('pdf');
-    }
-  }, [viewDoc?.template, downloadFormat]);
+  // 뷰어 포맷 선택지·선택값은 문서별 허용 규칙으로 파생(제안서 PDF 고정 포함)
+  const { downloadFormat, setDownloadFormat, downloadFormatOptions } = useDownloadFormats(viewDoc);
+  const handleViewerDownload = (doc: Document) => handleDownload(doc, downloadFormat);
 
   useEffect(() => {
     // 파일·문서 목록을 다 불러온 뒤 한 번만 — 파일이 0건인 사용자도 URL 값(create·originDocumentId 등)이 적용되게
@@ -345,8 +342,8 @@ export function useDocumentsPage() {
   };
 
   return {
-    router, loading, docs, showModal, step, selectedTemplate, selectedFiles, instructions, customStructure, documentInputs, aiAssistEnabled, aiAssistPrompt, generating, generatedDoc, outputFormat, generatedDownloadUrl, generatedDownloadMeta, generatedOutline, contractFormData, dateErrors, fileSearch, fileDeptFilter, fileTypeFilter, uploadingLocalFiles, shareDocId, shareDocTitle, selectedDocIds, viewDoc, editContent, editTitle, saving, qualityCheckDocId, todoExtractOpen, todoExtractInitial, sttModalOpen, showViewerComments, versionPanelDocId, versionItems, versionLoading, confirmState, templates, sourceFiles, selectedFont, downloadFormat, isEdited, isDraft, originDocumentId, originContext, creationContextTitle, referenceDocId, referenceDocuments, extractingFields, extractedFieldKeys,
-    loadDocs, setShareDocId, setShareDocTitle, setTodoExtractOpen, setTodoExtractInitial, setSttModalOpen, setShowViewerComments, setQualityCheckDocId, setVersionPanelDocId, setStep, setSelectedTemplate, setSelectedFiles, setInstructions, setCustomStructure, setDocumentInputs, setAiAssistEnabled, setAiAssistPrompt, setOutputFormat, setContractFormData, setFileSearch, setFileDeptFilter, setFileTypeFilter, setEditContent, setEditTitle, setDownloadFormat, setSelectedFont, resetModal, openCreateModal, toggleFile, canNext, handleGenerate, handleDelete, handleBulkDelete, handleDeleteAll, toggleDocSelect, toggleSelectAll, openVersionPanel, openDocModal, handleSave, handleSaveInputs, handleComplete, handleRevertToDraft, handleDownload, handleDownloadAiContext, handleViewerClose, handleDownloadGeneratedFile, handleDateInput, closeConfirm, startReuseDocument, openSearchFromDocument, uploadLocalFiles, setReferenceDocId, extractFieldsFromSources,
+    router, loading, docs, showModal, step, selectedTemplate, selectedFiles, instructions, customStructure, documentInputs, aiAssistEnabled, aiAssistPrompt, generating, generatedDoc, outputFormat, generatedDownloadUrl, generatedDownloadMeta, generatedOutline, contractFormData, dateErrors, fileSearch, fileDeptFilter, fileTypeFilter, uploadingLocalFiles, shareDocId, shareDocTitle, selectedDocIds, viewDoc, editContent, editTitle, saving, qualityCheckDocId, todoExtractOpen, todoExtractInitial, sttModalOpen, showViewerComments, versionPanelDocId, versionItems, versionLoading, confirmState, templates, sourceFiles, selectedFont, downloadFormat, downloadFormatOptions, isEdited, isDraft, originDocumentId, originContext, creationContextTitle, referenceDocId, referenceDocuments, extractingFields, extractedFieldKeys,
+    loadDocs, setShareDocId, setShareDocTitle, setTodoExtractOpen, setTodoExtractInitial, setSttModalOpen, setShowViewerComments, setQualityCheckDocId, setVersionPanelDocId, setStep, setSelectedTemplate, setSelectedFiles, setInstructions, setCustomStructure, setDocumentInputs, setAiAssistEnabled, setAiAssistPrompt, setOutputFormat, setContractFormData, setFileSearch, setFileDeptFilter, setFileTypeFilter, setEditContent, setEditTitle, setDownloadFormat, setSelectedFont, resetModal, openCreateModal, toggleFile, canNext, handleGenerate, handleDelete, handleBulkDelete, handleDeleteAll, toggleDocSelect, toggleSelectAll, openVersionPanel, openDocModal, handleSave, handleSaveInputs, handleComplete, handleRevertToDraft, handleDownload, handleVersionDownload, handleViewerDownload, handleDownloadAiContext, handleViewerClose, handleDownloadGeneratedFile, handleDateInput, closeConfirm, startReuseDocument, openSearchFromDocument, uploadLocalFiles, setReferenceDocId, extractFieldsFromSources,
     handleVersionNew,
   };
 }

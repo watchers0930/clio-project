@@ -1,4 +1,13 @@
 import { createWorklogTemplateBundle, WORKLOG_TEMPLATE_NAME, isWorklogTemplateName } from '@/lib/templates/worklog';
+import {
+  BUILTIN_EMPLOYMENT_CERTIFICATE_TEMPLATE_ID,
+  BUILTIN_LEAVE_APPLICATION_TEMPLATE_ID,
+  BUILTIN_APPROVAL_REQUEST_TEMPLATE_ID,
+  BUILTIN_STANDARD_LABOR_CONTRACT_TEMPLATE_ID,
+  BUILTIN_WORKLOG_TEMPLATE_ID,
+  BUILTIN_WEEKLY_REPORT_TEMPLATE_ID,
+  BUILTIN_SHARE_TRANSFER_TEMPLATE_ID,
+} from '@/lib/templates/builtin-registry';
 import type { DbTemplate } from '@/lib/supabase/types';
 import { parseTemplateBundle, type TemplateBundle } from '@/lib/templates/template-schema';
 import {
@@ -37,14 +46,17 @@ import {
  * 빌트인(코드 내장) 템플릿 — DB `templates` 테이블에 없고 코드에서 생성한다.
  * 생성(generate/route-helpers)과 다운로드(documents/[id]/download)가 동일한 번들을 써야
  * PDF가 템플릿 양식(표·조항·결재란)으로 렌더된다. 단일 소스로 두어 경로 간 불일치를 막는다.
+ * id·정식 이름 표는 builtin-registry.ts 가 단일 출처(여기서는 재수출).
  */
-export const BUILTIN_EMPLOYMENT_CERTIFICATE_TEMPLATE_ID = '__builtin_employment_certificate__';
-export const BUILTIN_LEAVE_APPLICATION_TEMPLATE_ID = '__builtin_leave_application__';
-export const BUILTIN_APPROVAL_REQUEST_TEMPLATE_ID = '__builtin_approval_request__';
-export const BUILTIN_STANDARD_LABOR_CONTRACT_TEMPLATE_ID = '__builtin_standard_labor_contract__';
-export const BUILTIN_WORKLOG_TEMPLATE_ID = '__builtin_worklog__';
-export const BUILTIN_WEEKLY_REPORT_TEMPLATE_ID = '__builtin_weekly_report__';
-export const BUILTIN_SHARE_TRANSFER_TEMPLATE_ID = '__builtin_share_transfer__';
+export {
+  BUILTIN_EMPLOYMENT_CERTIFICATE_TEMPLATE_ID,
+  BUILTIN_LEAVE_APPLICATION_TEMPLATE_ID,
+  BUILTIN_APPROVAL_REQUEST_TEMPLATE_ID,
+  BUILTIN_STANDARD_LABOR_CONTRACT_TEMPLATE_ID,
+  BUILTIN_WORKLOG_TEMPLATE_ID,
+  BUILTIN_WEEKLY_REPORT_TEMPLATE_ID,
+  BUILTIN_SHARE_TRANSFER_TEMPLATE_ID,
+};
 
 type BuiltinTemplateRecord = Pick<
   DbTemplate,
@@ -132,9 +144,9 @@ export function resolveBuiltinTemplateBundle(
 }
 
 /**
- * 문서 제목/템플릿명으로 빌트인 양식을 추론해 번들 반환.
- * 빌트인 템플릿으로 생성된 문서는 template_id가 FK 제약으로 저장되지 않아(null) DB에서 식별 불가.
- * 이때 제목(예: "표준근로계약서 (2026-... 생성)")으로 양식을 복원하는 폴백 경로.
+ * 이름으로 빌트인 번들 조회(테스트·미리보기 샘플용 번들 조회기).
+ * ⚠️ 문서가 어떤 양식인지 판정하는 데 쓰지 않는다 — 판정은 resolveDocumentTemplate(resolve-document-template.ts) 하나만.
+ *    이 함수는 부분 일치('근로계약서 초안'도 근로계약서)라 판정에 쓰면 직접 작성 문서가 양식으로 오판된다.
  */
 export function resolveBuiltinTemplateBundleByName(
   name: string | undefined | null,

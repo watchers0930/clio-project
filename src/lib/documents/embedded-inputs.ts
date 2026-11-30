@@ -118,3 +118,47 @@ export function splitInputsContent(content: string): { content: string; inputVal
   } catch { /* 깨진 주석 — 그대로 둔다 */ }
   return { content, inputValues: undefined };
 }
+
+/**
+ * 서버만 정하는 입력값 키 — 양식명(__template_name)은 문서가 어떤 양식인지(결재 깊이·휴가 연결·서명 정책)를 정하므로
+ * 사용자 편집(PATCH 본문 주석·REST 직접 수정)으로 바꾸지 못한다. DB 트리거 trg_protect_template_name(076)이 같은 규칙.
+ */
+export const SERVER_OWNED_INPUT_KEYS = ['__template_name'] as const;
+
+/** prev에 키가 있으면 prev 값으로 덮고, 없으면 next에서 지운다(칸 비우기·새 키 추가 우회도 무효) */
+export function preserveServerOwnedInputs(prev: Record<string, string> | null, next: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = { ...next };
+  for (const key of SERVER_OWNED_INPUT_KEYS) {
+    if (prev && Object.hasOwn(prev, key)) out[key] = prev[key];
+    else delete out[key];
+  }
+  return out;
+}
+
+/** 저장된 입력값 칸이 문자열 객체일 때만 그대로, 아니면 null(서버 행의 input_values 를 안전하게 읽기) */
+export function inputValuesRecord(value: unknown): Record<string, string> | null {
+  return isStringRecord(value) ? value : null;
+}
+
+/**
+ * INSERT 경계에서 양식명을 서버 값으로 확정(설계 규칙 N1).
+ * undefined = 입력값 그대로(버전 복사·스냅샷), null = 키 삭제, 문자열 = 그 값으로.
+ */
+export function withServerTemplateName(
+  inputs: Record<string, string> | undefined,
+  serverTemplateName: string | null | undefined,
+): Record<string, string> | undefined {
+  if (serverTemplateName === undefined) return inputs;
+  if (serverTemplateName === null) {
+    if (!inputs || !Object.hasOwn(inputs, '__template_name')) return inputs;
+    const rest = { ...inputs };
+    delete rest.__template_name;
+    return rest;
+  }
+  return { ...(inputs ?? {}), __template_name: serverTemplateName };
+}
+
+/** 생성 경로 공통 규칙: 빌트인 양식(또는 템플릿 없는 생성)만 양식명을 저장하고, DB 템플릿 문서는 양식명을 두지 않는다 */
+export function serverTemplateNameFor(templateId: string | null | undefined, templateName: string | null | undefined): string | null {
+  return templateName && (!templateId || templateId.startsWith('__builtin_')) ? templateName : null;
+}

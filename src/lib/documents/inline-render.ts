@@ -1,10 +1,5 @@
-import type { CorporateTheme, RenderOutput } from '@/lib/renderers/types';
-import { renderPdf } from '@/lib/renderers/pdf-renderer';
-import { composeInputsContent, readDocumentInputs } from '@/lib/documents/embedded-inputs';
 import { appendSignatureHtml } from '@/lib/utils/inject-signature';
-import { resolveDocumentInputForm } from '@/lib/documents/resolve-input-form';
-import { resolveBuiltinTemplateBundleByName } from '@/lib/templates/builtin';
-import { isCompanyIssuedTemplateName, pickSignatureSlotImage } from '@/lib/settings/company-seal';
+// 빌트인 양식 미리보기는 다운로드와 같은 경로(download-render.renderFromContent + composeTemplateInputs)로 그린다(결정 D1)
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -193,47 +188,6 @@ export function parseHwpxSection(xml: string, signerName?: string): string {
   return result.join('');
 }
 
-
-/** Resolve and render before any Storage download. null preserves the legacy path. */
-export async function renderLatestInputForm(options: {
-  document: { title: string; content: string | null; template_id?: string | null; input_values?: unknown };
-  templateName?: string;
-  theme: CorporateTheme;
-  companyLogoSrc: string;
-  companyLogoPatternSize: string;
-  /** 작성자(담당) 서명 data URL. 미리보기 담당란에 표시한다. 미설정이면 빈칸. */
-  authorSignatureSrc?: string;
-  /** 회사 직인 data URL. 증명서·근로계약서의 직인 자리에 표시한다. 미등록이면 빈칸. */
-  companySealSrc?: string;
-}): Promise<RenderOutput | null> {
-  const { document: doc } = options;
-  // 판별기는 '주석 + 본문' 한 덩어리를 받는다(화면 API 와 같은 합성) — 060 이후 입력값은 칸(input_values)에만 있어
-  // 저장 본문을 그대로 넘기면 '입력값 없음'으로 판정돼 양식 미리보기 대신 서명을 덧붙이는 옛 경로로 떨어졌다
-  const resolved = resolveDocumentInputForm({
-    title: doc.title, templateId: doc.template_id, templateName: options.templateName,
-    content: composeInputsContent(doc.content, doc.input_values),
-  });
-  if (!resolved.ok) return null;
-  const parsed = readDocumentInputs(doc);
-  if (!parsed.hasInputs) return null;
-  const builtin = resolveBuiltinTemplateBundleByName(resolved.form.templateName);
-  if (!builtin) return null;
-  // 증명서·근로계약서의 signature_image_src는 '회사 직인' 자리 — 직인만 넣고 작성자 서명은 넣지 않는다.
-  const isSealForm = isCompanyIssuedTemplateName(resolved.form.templateName);
-  const authorSig = options.authorSignatureSrc ?? '';
-  return renderPdf(parsed.body, doc.title, options.theme, {
-    templateBundle: builtin.bundle,
-    templateName: builtin.name,
-    documentInputs: {
-      ...parsed.inputs,
-      // 담당란은 작성자 본인 서명, 회사 발급 문서는 회사 직인
-      signature_image_src: pickSignatureSlotImage(isSealForm, options.companySealSrc || null, authorSig) ?? '',
-      employee_signature_src: authorSig,
-      company_logo_src: options.companyLogoSrc,
-      company_logo_pattern_size: options.companyLogoPatternSize,
-    },
-  });
-}
 
 export async function renderStoredFilePreview(options: {
   fileBuffer: Buffer;

@@ -83,7 +83,7 @@ test('builtin form docs without template_id resolve even when list API sends pla
   assert.equal(placeholder.ok, true);
   if (placeholder.ok) assert.equal(placeholder.form.kind, 'weekly');
   assert.deepEqual(resolveDocumentInputForm({ ...base, templateName: '기본' }), resolveDocumentInputForm({ ...base, templateName: null }));
-  // 입력값 편집 대상(4종)이 아닌 빌트인 양식은 '모호'가 아니라 '대상 아님'
+  // 입력값 편집 대상(6종)이 아닌 빌트인 양식(품의서)은 '모호'가 아니라 '대상 아님'
   assert.deepEqual(resolveDocumentInputForm({ ...base, title: '품의서 (2026-10-23 생성)', templateName: '기본' }), { ok: false, reason: 'not-target' });
   // 커스텀 DB 템플릿(id 보유)이 빌트인 이름과 겹치면 여전히 차단
   const custom = resolveDocumentInputForm({ ...base, templateId: '11111111-1111-4111-8111-111111111111', templateName: '주간업무' });
@@ -95,7 +95,9 @@ test('weekly report documents are identified by stored template name, not only b
   const legacy = `<!--DOCUMENT_INPUTS:${JSON.stringify({ report_title: '토목몰 웹사이트 UIUX 및 기능 개선', report_period: 'x', work_rows: '[]' })}-->\n# 본문`;
   // 운영 사례: 보고서 제목을 바꾼 옛 주간업무(양식명 없음) → 고유 입력값으로 포함
   assert.equal(isWeeklyReportDocument({ title: '토목몰 웹사이트 UIUX 및 기능 개선 (2026-11-06 생성)', content: legacy }), true);
-  assert.equal(isWeeklyReportDocument({ title: '주간업무 (2026-11-02 생성)', content: '# 본문' }), true);
+  // 양식명 없는 옛 문서는 제목으로 — 단, 입력값이 하나도 없으면 직접 작성 문서(설계 R3)
+  assert.equal(isWeeklyReportDocument({ title: '주간업무 (2026-11-02 생성)', content: `<!--DOCUMENT_INPUTS:${JSON.stringify({ report_title: '주간업무' })}-->\n# 본문` }), true);
+  assert.equal(isWeeklyReportDocument({ title: '주간업무 (2026-11-02 생성)', content: '# 본문' }), false);
   const stamped = (name: string) => `<!--DOCUMENT_INPUTS:${JSON.stringify({ __template_name: name, report_period: 'x', work_rows: '[]' })}-->\n`;
   assert.equal(isWeeklyReportDocument({ title: '아무 제목', content: stamped('주간업무') }), true);
   // 저장된 양식명이 우선: 제목에 '주간 업무'가 있어도 다른 양식이면 제외

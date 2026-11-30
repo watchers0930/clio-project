@@ -3,10 +3,10 @@ import { DocumentCommentPanel } from '@/components/documents/DocumentCommentPane
 import { HtmlPreviewFrame } from '@/components/documents/html-preview-frame';
 import type { DocumentItem } from '@/components/documents/page-types';
 import { renderProposalDocumentHtml } from '@/lib/templates/proposal-render';
-import { useServerRenderedPreview, BUILTIN_FORM_TITLE_RE } from '@/components/documents/use-server-rendered-preview';
+import { useServerRenderedPreview } from '@/components/documents/use-server-rendered-preview';
 import { DocumentMarkdownBody } from '@/components/documents/document-markdown-body';
 import { stripEmbeddedInputs, getEmbeddedInputsPrefix } from '@/lib/documents/embedded-inputs';
-import { resolveDocumentInputForm } from '@/lib/documents/resolve-input-form';
+import { resolveDocumentTemplate } from '@/lib/templates/resolve-document-template';
 import { DocumentInputEditor, getInputEditorAvailability, getInputValidationState } from '@/components/documents/document-input-editor';
 import { DocumentViewerFooter } from '@/components/documents/document-viewer-footer';
 import { ViewModeToggle, type DocumentViewMode } from '@/components/documents/view-mode-toggle';
@@ -25,6 +25,7 @@ interface DocumentViewerModalProps {
   selectedFont: string;
   downloadFormat: string;
   fontOptions: string[];
+  /** 이 문서의 허용 다운로드 포맷(useDownloadFormats가 문서별로 계산) */
   downloadFormatOptions: readonly string[];
   onChangeTitle: (value: string) => void;
   onChangeContent: (value: string) => void;
@@ -111,14 +112,10 @@ export function DocumentViewerModal({
   // 빌트인 템플릿(품의서·재직증명서·휴가원 등)은 template_id 없이 저장되고 본문 앞에
   // <!--DOCUMENT_INPUTS--> 주석이 붙는다. 주석을 걷어낸 마크다운 본문을 렌더한다.
   const hasEmbeddedInputs = EMBEDDED_INPUTS_RE.test(viewDoc.content ?? '');
-  // 빌트인 양식 식별: 제목 매칭(품의서·근로계약서 등) 또는 공용 resolver(ID/메타로 복원 가능한 4양식).
-  // BE inline 렌더도 같은 resolver를 우선하므로, 제목을 바꾼 재직증명서 등도 서버 렌더로 연결한다(MED#4).
-  const inputFormRecoverable = resolveDocumentInputForm({
-    title: viewDoc.title, templateId: viewDoc.templateId, templateName: viewDoc.template, content: viewDoc.content ?? '',
-  }).ok;
+  // 빌트인 양식 식별은 서버와 같은 단일 판정 함수(저장된 양식명 → 레거시 제목 폴백)로만 한다.
   const isBuiltinForm =
     !isProposal && !isServerTemplate && hasEmbeddedInputs &&
-    (BUILTIN_FORM_TITLE_RE.test(viewDoc.title ?? '') || inputFormRecoverable);
+    resolveDocumentTemplate({ title: viewDoc.title, template_id: null, content: viewDoc.content ?? '' }).kind === 'builtin';
   // 커스텀 구조 마크다운(빌트인 양식이 아닌)만 마크다운으로 렌더
   const isMarkdownTemplate = !isProposal && !isServerTemplate && !isBuiltinForm && hasEmbeddedInputs;
   // iframe(HTML) 프리뷰 = 제안서(클라 렌더) + 서버 템플릿 + 빌트인 양식
@@ -136,11 +133,8 @@ export function DocumentViewerModal({
   // 필수값·손상 검증을 저장/완료 액션에 공유 적용(내부 입력값 저장만 막던 우회 차단, MED#3).
   const inputValidation = isDraft
     ? getInputValidationState(viewDoc, editContent)
-    : { applicable: false, valid: true, missingLabels: [] as string[] };
-  const inputInvalidTitle = inputValidation.valid
-    ? undefined
-    : `필수 입력값을 완성해야 합니다: ${inputValidation.missingLabels.join(', ')}`;
-  const availableDownloadFormats = isProposal ? ['pdf'] : downloadFormatOptions;
+    : { applicable: false, valid: true, message: '' };
+  const inputInvalidTitle = inputValidation.valid ? undefined : inputValidation.message;
   const proposalHtml = isProposal
     ? renderProposalDocumentHtml({
         title: isDraft ? editTitle || viewDoc.title : viewDoc.title,
@@ -325,7 +319,7 @@ export function DocumentViewerModal({
               inputInvalidTitle={inputInvalidTitle}
               downloadFormat={downloadFormat}
               selectedFont={selectedFont}
-              availableDownloadFormats={availableDownloadFormats}
+              availableDownloadFormats={downloadFormatOptions}
               fontOptions={fontOptions}
               onComplete={onComplete}
               onRevertToDraft={onRevertToDraft}

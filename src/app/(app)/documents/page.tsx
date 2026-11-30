@@ -11,7 +11,6 @@ import { DocumentViewerModal } from '@/components/documents/document-viewer-moda
 import { NewDocumentModal } from '@/components/documents/new-document-modal';
 import { ConfirmDialog } from '@/components/ui';
 import {
-  DOWNLOAD_FORMAT_OPTIONS,
   FONT_OPTIONS,
   statusColor,
   statusDot,
@@ -75,7 +74,7 @@ export default function DocumentsPage() {
         selectedFont={state.selectedFont}
         downloadFormat={state.downloadFormat}
         fontOptions={FONT_OPTIONS}
-        downloadFormatOptions={DOWNLOAD_FORMAT_OPTIONS}
+        downloadFormatOptions={state.downloadFormatOptions}
         onChangeTitle={state.setEditTitle}
         onChangeContent={state.setEditContent}
         onToggleComments={() => state.setShowViewerComments((value: boolean) => !value)}
@@ -95,7 +94,7 @@ export default function DocumentsPage() {
         onRevertToDraft={state.handleRevertToDraft}
         onChangeDownloadFormat={state.setDownloadFormat}
         onChangeSelectedFont={state.setSelectedFont}
-        onDownload={state.handleDownload}
+        onDownload={state.handleViewerDownload}
         onOpenQualityCheck={state.setQualityCheckDocId}
         onOpenTodoExtract={() => {
           state.setTodoExtractInitial([]);
@@ -187,14 +186,9 @@ export default function DocumentsPage() {
           loading={state.versionLoading}
           onClose={() => state.setVersionPanelDocId(null)}
           onCreateNewVersion={state.handleVersionNew}
-          onDownload={(id, title, status, createdAt) => {
-            const doc = state.docs.find((item) => item.id === id);
-            if (doc) {
-              state.setVersionPanelDocId(null);
-              state.handleDownload(doc);
-              return;
-            }
-            state.handleDownload({ id, title, template: '', createdAt, status: status as '초안' | '완료', sourceCount: 0 });
+          onDownload={(id, title) => {
+            const rootTemplate = state.docs.find((item) => item.id === state.versionPanelDocId)?.template;
+            if (state.handleVersionDownload(id, title, rootTemplate)) state.setVersionPanelDocId(null);
           }}
         />
       )}

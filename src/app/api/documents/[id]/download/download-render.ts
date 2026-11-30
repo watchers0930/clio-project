@@ -1,5 +1,6 @@
-// 문서 다운로드 라우트 전용 — 최신 입력 양식·저장 파일 서빙·content 기반 렌더
-import { renderStoredFilePreview, renderLatestInputForm } from '@/lib/documents/inline-render';
+// 문서 다운로드 라우트 전용 — 저장 파일 서빙·content 기반 렌더(무엇을 할지는 download-plan.ts 가 정한다)
+import { renderStoredFilePreview } from '@/lib/documents/inline-render';
+import { composeTemplateInputs } from '@/lib/documents/template-render-inputs';
 import { NextResponse } from 'next/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { checkRowStoragePath } from '@/lib/storage/files-bucket';
@@ -11,7 +12,6 @@ import type { CorporateTheme } from '@/lib/renderers/types';
 import { DEFAULT_THEME } from '@/lib/renderers/types';
 import { appendSignatureHtml, injectSignatureDocx, injectSignatureHwpx } from '@/lib/utils/inject-signature';
 import { signatureBufferToDataUrl } from '@/lib/utils/signature-data-url';
-import { pickSignatureSlotImage } from '@/lib/settings/company-seal';
 import type { DownloadContext, DownloadDoc } from './download-source';
 import { readDocumentInputs } from '@/lib/documents/embedded-inputs';
 
@@ -23,40 +23,11 @@ export type DownloadRenderContext = DownloadContext & {
   fontFamily: string;
 };
 
-// 유효한 대상 양식은 예전 HTML 파일이 있어도 최신 저장 입력값으로 렌더한다. 해당 없으면 null.
-export async function serveLatestInputForm(ctx: DownloadRenderContext): Promise<NextResponse | null> {
-  const { doc, inline, fontParam, fontFamily, storedTemplateName, companyLogoContext, signatureBuffer, companySealBuffer } = ctx;
-  // Valid target forms use the latest saved inputs even when an old HTML file exists.
-  if (inline) {
-    const latest = await renderLatestInputForm({
-      document: doc,
-      templateName: storedTemplateName || undefined,
-      theme: { ...DEFAULT_THEME, fontFamily: fontParam, fontFamilyEn: fontFamily },
-      companyLogoSrc: signatureBufferToDataUrl(companyLogoContext.buffer),
-      companyLogoPatternSize: companyLogoContext.patternSize,
-      authorSignatureSrc: signatureBufferToDataUrl(signatureBuffer),
-      companySealSrc: signatureBufferToDataUrl(companySealBuffer),
-    });
-    if (latest) {
-      const html = await applyApprovalSignatures(createAdminSupabaseClient(), doc.id, latest.buffer.toString('utf-8'));
-      const buffer = Buffer.from(html, 'utf-8');
-      return new NextResponse(new Uint8Array(buffer), { headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(latest.fileName)}`,
-        'Content-Length': String(buffer.length),
-        'Cache-Control': 'private, no-store',
-      } });
-    }
-  }
-  return null;
-}
-
-// storage_path가 있으면 저장 파일을 서빙한다. content 기반 렌더로 넘겨야 하면 null.
+// 계획이 'stored'일 때 저장 파일을 서빙한다(다운로드는 저장 확장자 = 요청 포맷이 보장됨). 파일을 못 읽으면 null(라우트가 본문 렌더로).
 export async function serveStoredFile(ctx: DownloadRenderContext): Promise<NextResponse | null> {
   const {
     doc, inline, format, fontParam, fontFamily, isProposalDocument, proposalPreviewHtml,
-    signerName, signatureBuffer, companySealBuffer, companyLogoContext, templateBundle, templateName,
-    isCompanyIssuedDocument,
+    signerName, signatureBuffer, templateBundle, templateName, isCompanyIssuedDocument,
   } = ctx;
   // storage_path가 있고 inline(미리보기) 요청이면 실제 파일을 PDF로 서빙
   // storage_path가 있고 다운로드 요청이면 실제 파일을 원본 포맷으로 서빙
@@ -117,14 +88,7 @@ export async function serveStoredFile(ctx: DownloadRenderContext): Promise<NextR
         if (!isLabel && inlineContent.length > 50) {
           // 마크다운 content → PDF 렌더
           const theme: CorporateTheme = { ...DEFAULT_THEME, fontFamily: fontParam, fontFamilyEn: fontFamily };
-          const templateDocumentInputs = {
-            ...inlineInputs,
-            author: signerName,
-            signature_image_src: signatureBufferToDataUrl(pickSignatureSlotImage(isCompanyIssuedDocument, companySealBuffer, signatureBuffer)),
-            employee_signature_src: signatureBufferToDataUrl(signatureBuffer),
-            company_logo_src: signatureBufferToDataUrl(companyLogoContext.buffer),
-            company_logo_pattern_size: companyLogoContext.patternSize,
-          };
+          const templateDocumentInputs = renderInputsOf(ctx, inlineInputs);
           let rendered = await renderPdf(inlineContent, doc.title, theme, {
             templateBundle,
             documentInputs: templateDocumentInputs,
@@ -156,74 +120,54 @@ export async function serveStoredFile(ctx: DownloadRenderContext): Promise<NextR
         });
       }
 
-      // 렌더된 HTML 양식(휴가원·재직증명서 등 테이블 양식)은 PDF 요청도
-      // 마크다운으로 재렌더하지 않고 저장된 표 양식 HTML을 그대로 서빙한다.
+      // 저장 양식 HTML(비빌트인 PDF 요청 — 계획 P6')은 결재란 서명만 주입해 그대로
       if (format === 'pdf' && ext === 'html') {
-        let formHtml = fileBuffer.toString('utf-8');
-        formHtml = await applyApprovalSignatures(adminClient, doc.id, formHtml);
-        const outBuffer = Buffer.from(formHtml, 'utf-8');
-        return new NextResponse(new Uint8Array(outBuffer), {
-          headers: {
-            'Content-Type': 'text/html; charset=utf-8',
-            'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(`${doc.title}.html`)}`,
-            'Content-Length': String(outBuffer.length),
-          },
-        });
+        const formHtml = Buffer.from(await applyApprovalSignatures(adminClient, doc.id, fileBuffer.toString('utf-8')), 'utf-8');
+        return new NextResponse(new Uint8Array(formHtml), { headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(`${doc.title}.html`)}`,
+          'Content-Length': String(formHtml.length),
+        } });
       }
-      // PDF 다운로드 요청이면 content 기반 재렌더링으로 넘김 (최신 템플릿 로직 적용)
-      if (format === 'pdf' && (doc.content ?? '').length > 50) {
-        // storage_path 블록을 빠져나가 renderFromContent 경로로 진행
-      } else {
-        // 다운로드: 서명 주입 후 파일 서빙
-        let finalBuffer: Buffer = Buffer.from(fileBuffer);
-        if (!inline && signatureBuffer) {
-          if (ext === 'docx') finalBuffer = Buffer.from(injectSignatureDocx(fileBuffer as unknown as Buffer, signatureBuffer as unknown as Buffer));
-          else if (ext === 'hwpx') finalBuffer = Buffer.from(injectSignatureHwpx(fileBuffer as unknown as Buffer, signatureBuffer as unknown as Buffer, signerName));
-        }
-        const fileName = encodeURIComponent(`${doc.title}.${ext}`);
-        return new NextResponse(new Uint8Array(finalBuffer), {
-          headers: {
-            'Content-Type': mimeMap[ext] ?? 'application/octet-stream',
-            'Content-Disposition': `attachment; filename*=UTF-8''${fileName}`,
-            'Content-Length': String(finalBuffer.length),
-          },
-        });
+      // 다운로드: 서명 주입 후 파일 서빙
+      let finalBuffer: Buffer = Buffer.from(fileBuffer);
+      if (signatureBuffer) {
+        if (ext === 'docx') finalBuffer = Buffer.from(injectSignatureDocx(fileBuffer as unknown as Buffer, signatureBuffer as unknown as Buffer));
+        else if (ext === 'hwpx') finalBuffer = Buffer.from(injectSignatureHwpx(fileBuffer as unknown as Buffer, signatureBuffer as unknown as Buffer, signerName));
       }
+      const fileName = encodeURIComponent(`${doc.title}.${ext}`);
+      return new NextResponse(new Uint8Array(finalBuffer), {
+        headers: {
+          'Content-Type': mimeMap[ext] ?? 'application/octet-stream',
+          'Content-Disposition': `attachment; filename*=UTF-8''${fileName}`,
+          'Content-Length': String(finalBuffer.length),
+        },
+      });
     }
   }
   return null;
 }
 
-// storage_path 없으면(또는 PDF 재렌더로 넘어오면) content를 렌더링한다.
+// 계획이 'render'일 때(또는 저장 파일을 못 읽었을 때) 본문·입력값으로 렌더한다.
 export async function renderFromContent(ctx: DownloadRenderContext): Promise<NextResponse> {
   const {
     doc, inline, format, fontParam, fontFamily, isProposalDocument, proposalPreviewHtml,
-    signerName, signatureBuffer, companySealBuffer, companyLogoContext, templateBundle, templateName,
-    isCompanyIssuedDocument,
+    signerName, signatureBuffer, templateBundle, templateName, isCompanyIssuedDocument, resolved,
   } = ctx;
-  // storage_path 없으면 기존 방식: content를 렌더링
-  // 입력값(제안서/사업계획서 표지 정보 등 — DB 칸 우선, 없으면 본문 주석)과 주석을 걷어낸 본문
+  // 입력값(DB 칸 우선, 없으면 본문 주석)과 주석을 걷어낸 본문
   const { inputs: embeddedInputs, body: content } = readDocumentInputs(doc);
-  const mergedDocumentInputs = {
-    ...embeddedInputs,
-    author: signerName,
-    // 재직증명서·근로계약서는 회사 직인만(없으면 빈칸), 그 밖의 문서는 작성자 서명
-    signature_image_src: signatureBufferToDataUrl(pickSignatureSlotImage(isCompanyIssuedDocument, companySealBuffer, signatureBuffer)),
-    // 근로계약서 근로자 서명란: 로그인 이용자 개인 서명
-    employee_signature_src: signatureBufferToDataUrl(signatureBuffer),
-    company_logo_src: signatureBufferToDataUrl(companyLogoContext.buffer),
-    company_logo_pattern_size: companyLogoContext.patternSize,
-  };
+  const mergedDocumentInputs = renderInputsOf(ctx, embeddedInputs);
   const theme: CorporateTheme = {
     ...DEFAULT_THEME,
     fontFamily: fontParam,
     fontFamilyEn: fontFamily,
   };
 
-  // inline 요청: storage_path 없는 경우 → content가 라벨이면 오류 HTML, 아니면 PDF 렌더
+  // inline 요청: content가 라벨이면 오류 HTML, 아니면 PDF 렌더.
+  // 빌트인은 라벨 검사를 건너뛴다 — HWPX로 만든 휴가원처럼 첫 줄이 '[…]'여도 입력값으로 양식을 그린다(번들+입력값)
   if (inline) {
     const isLabel = content.startsWith('[') && content.length < 200;
-    if (isLabel || !content) {
+    if (resolved.kind !== 'builtin' && (isLabel || !content)) {
       const errHtml = Buffer.from(
         `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"></head><body style="font-family:'맑은 고딕',sans-serif;color:#6e6e73;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">파일을 불러올 수 없습니다.</body></html>`,
         'utf-8'
@@ -293,6 +237,10 @@ export async function renderFromContent(ctx: DownloadRenderContext): Promise<Nex
         rendered = { buffer: pdfBuffer, mimeType: 'application/pdf', extension: 'pdf', fileName: `${doc.title}.pdf` };
       }
       break;
+    case 'xlsx':
+    case 'pptx':
+      // 재렌더 불가 포맷 — 계획은 저장 원본만 고르므로 여기 오면 원본을 못 읽은 것(다른 포맷 파일을 내주지 않는다, N-18)
+      return NextResponse.json({ error: '파일 변환 중 오류' }, { status: 500 });
     case 'docx':
     default:
       rendered = await renderDocx(content, doc.title, theme, {
@@ -313,5 +261,19 @@ export async function renderFromContent(ctx: DownloadRenderContext): Promise<Nex
         : `attachment; filename*=UTF-8''${fileName}`,
       'Content-Length': String(rendered.buffer.length),
     },
+  });
+}
+
+// 미리보기·다운로드 공용 렌더 입력값(composeTemplateInputs) — 서명·직인·로고는 컨텍스트에서
+function renderInputsOf(ctx: DownloadRenderContext, inputs: Record<string, string>): Record<string, string> {
+  return composeTemplateInputs({
+    inputs,
+    isBuiltin: ctx.resolved.kind === 'builtin',
+    signerName: ctx.signerName,
+    companyIssued: ctx.isCompanyIssuedDocument,
+    companySealSrc: signatureBufferToDataUrl(ctx.companySealBuffer),
+    personalSignatureSrc: signatureBufferToDataUrl(ctx.signatureBuffer),
+    companyLogoSrc: signatureBufferToDataUrl(ctx.companyLogoContext.buffer),
+    companyLogoPatternSize: ctx.companyLogoContext.patternSize,
   });
 }

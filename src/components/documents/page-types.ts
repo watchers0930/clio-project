@@ -13,6 +13,8 @@ export interface DocumentItem {
   originDocumentId?: string | null;
   originContext?: string | null;
   outputFormat?: string | null;
+  /** 저장 파일 확장자(소문자). 경로는 내려주지 않는다 */
+  storageExt?: string | null;
 }
 
 export interface VersionItem {

@@ -2,16 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
 import { canAccessDocument, getUserRoleInfo } from '@/lib/permissions';
-import { loadDownloadContext, loadDownloadDocument } from './download-source';
-import { renderFromContent, serveLatestInputForm, serveStoredFile } from './download-render';
-import { resolveDownloadFormat } from '@/lib/documents/download-format';
+import { downloadFactsOf, loadDownloadContext, loadDownloadDocument } from './download-source';
+import { renderFromContent, serveStoredFile } from './download-render';
+import { planDownload } from './download-plan';
+import { parseDownloadFormat } from '@/lib/documents/download-format';
 
 // PDF 서버 렌더(puppeteer/chromium 콜드스타트 대비) 실행시간 확보
 export const maxDuration = 60;
 
 /**
  * GET /api/documents/[id]/download?font=맑은고딕&format=docx
- * 문서 내용을 선택된 포맷으로 변환하여 다운로드 (format 생략 시 문서의 output_format)
+ * 문서 내용을 선택된 포맷으로 변환하여 다운로드 (format 생략 시 문서 기본 포맷, 허용 목록 밖이면 400)
  */
 const FONT_MAP: Record<string, string> = {
   '맑은 고딕': 'Malgun Gothic',
@@ -59,19 +60,22 @@ export async function GET(
     }
 
     const inline = url.searchParams.get('inline') === 'true';
-    // 형식 미지정이면 문서가 만들어진 형식(저장 PDF 문서도 다시 렌더해 최신 폰트·양식 적용)
-    const format = resolveDownloadFormat(url.searchParams.get('format'), doc.output_format);
+    // 형식 판정은 접근 확인(404) 뒤에 — 남의 문서 id로 양식 종류를 떠보지 못하게
+    const requested = parseDownloadFormat(url.searchParams.get('format'));
 
-    // 서명·템플릿·로고·직인 컨텍스트 준비 후 단계별 서빙(앞 단계가 응답하면 그대로 반환)
+    // 서명·템플릿·로고·직인 컨텍스트 준비 → 분기 결정(순수) → 실행
     const context = await loadDownloadContext(doc, authUserId);
-    const ctx = { ...context, doc, inline, format, fontParam, fontFamily };
+    const { facts, rerenderable } = downloadFactsOf(doc, context);
+    const plan = planDownload({ requested, inline, facts, outputFormat: doc.output_format ?? null, rerenderable });
+    if (plan.kind === 'reject') {
+      return NextResponse.json({ error: plan.error, code: plan.code, allowedFormats: plan.allowedFormats }, { status: plan.status });
+    }
+    const ctx = { ...context, doc, inline, format: plan.format === 'inline' ? 'pdf' : plan.format, fontParam, fontFamily };
 
-    const latest = await serveLatestInputForm(ctx);
-    if (latest) return latest;
-
-    const stored = await serveStoredFile(ctx);
-    if (stored) return stored;
-
+    if (plan.kind === 'stored') {
+      const stored = await serveStoredFile(ctx);
+      if (stored) return stored;
+    }
     return await renderFromContent(ctx);
   } catch (err) {
     console.error('[documents/download]', err);

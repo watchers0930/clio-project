@@ -1,20 +1,12 @@
-import { readDocumentInputs } from '@/lib/documents/embedded-inputs';
-import { isWeeklyReportTemplateName } from '@/lib/templates/weekly-report';
-
-/** 주간업무 양식에만 있는 입력값 키 — 양식명이 저장되기 전(v7.92 이전) 문서 판별용 */
-const LEGACY_WEEKLY_INPUT_KEYS = ['work_rows', 'report_period'] as const;
+import { resolveDocumentTemplate } from '@/lib/templates/resolve-document-template';
 
 /**
- * 주간업무 문서 여부(빌트인 양식 문서 전용).
- * 제목은 사용자가 바꾼 보고서 제목일 수 있으므로, 저장된 양식명(__template_name)을 최우선으로 쓰고
- * 양식명이 없는 옛 문서만 제목 또는 주간업무 고유 입력값으로 판별한다.
+ * 주간업무 문서 여부(빌트인 양식 문서 전용) — 판정은 resolveDocumentTemplate 하나만(저장 양식명 우선,
+ * 양식명 없는 옛 문서만 제목·고유 입력값). 입력값이 하나도 없는 문서는 제목이 '주간업무'여도 직접 작성 문서다(R3).
  */
-export function isWeeklyReportDocument(doc: { title: string; content: string | null; input_values?: unknown }): boolean {
-  const parsed = readDocumentInputs(doc);
-  const templateName = parsed.inputs.__template_name;
-  if (templateName?.trim()) return isWeeklyReportTemplateName(templateName);
-  if (isWeeklyReportTemplateName(doc.title)) return true;
-  return parsed.hasInputs && LEGACY_WEEKLY_INPUT_KEYS.every((key) => key in parsed.inputs);
+export function isWeeklyReportDocument(doc: { title: string; content: string | null; input_values?: unknown; template_id?: string | null }): boolean {
+  const resolved = resolveDocumentTemplate(doc);
+  return resolved.kind === 'builtin' && resolved.key === 'weekly-report';
 }
 
 /** DB 1차 후보 필터(PostgREST or) — 최종 판정은 isWeeklyReportDocument로 한다 */

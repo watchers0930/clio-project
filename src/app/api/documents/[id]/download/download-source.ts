@@ -4,7 +4,10 @@ import { checkRowStoragePath } from '@/lib/storage/files-bucket';
 import { canViewAllWeeklyReports } from '@/lib/permissions';
 import { isCompanyIssuedTemplateName, isPartySignedTemplateName, loadCompanySealBuffer } from '@/lib/settings/company-seal';
 import { parseTemplateBundle, type TemplateBundle } from '@/lib/templates/template-schema';
-import { resolveBuiltinTemplateBundle, resolveBuiltinTemplateBundleByName } from '@/lib/templates/builtin';
+import { resolveBuiltinTemplateBundle } from '@/lib/templates/builtin';
+import { resolveDocumentTemplate, type ResolvedDocumentTemplate } from '@/lib/templates/resolve-document-template';
+import type { DownloadFormatFacts } from '@/lib/templates/output-format-rules';
+import { storageExtOf } from '@/lib/documents/download-format';
 import { renderProposalDocumentHtml } from '@/lib/templates/proposal-render';
 import { isProposalTemplateName } from '@/lib/templates/proposal';
 import { loadCompanyLogoContext } from '@/lib/settings/company-logo';
@@ -20,10 +23,11 @@ export type DownloadDoc = {
   template_id?: string | null;
   created_by?: string | null;
   input_values?: unknown; // 양식 입력값(059) — 미리보기 양식 판별·렌더가 쓴다(select 에서 빠지면 휴가원이 옛 경로로 떨어진다)
-  output_format?: string | null; // 형식 미지정 다운로드의 기본 형식(resolveDownloadFormat)
+  output_format?: string | null; // 형식 미지정 다운로드의 기본 형식(defaultDownloadFormat)
 };
 
 export type DownloadContext = {
+  resolved: ResolvedDocumentTemplate; // 양식 판정(단일 함수) — 번들·서명 정책·포맷 규칙이 모두 이 결과를 따른다
   signatureBuffer: Buffer | null;
   signerName: string;
   templateBundle: TemplateBundle | null;
@@ -123,6 +127,7 @@ export async function loadDownloadContext(
   let templateBundle: TemplateBundle | null = null;
   let templateName = '';
   let storedTemplateName = '';
+  const resolved = resolveDocumentTemplate(doc);
   try {
     const adminClient = createAdminSupabaseClient();
     const signatureOwnerId = doc.created_by ?? authUserId;
@@ -134,40 +139,29 @@ export async function loadDownloadContext(
       const { data: sigBlob } = await adminClient.storage.from('files').download(nameData.signature_path);
       if (sigBlob) signatureBuffer = Buffer.from(await sigBlob.arrayBuffer());
     }
-    if (doc.template_id) {
-      // 빌트인 템플릿(근로계약서·품의서·휴가원·재직증명서)은 DB에 없고 코드에서 번들 생성.
-      // 이 분기가 없으면 templateBundle=null → PDF가 양식(표·조항·결재란) 대신 마크다운 텍스트로 렌더됨.
-      const builtin = resolveBuiltinTemplateBundle(doc.template_id);
+    if (resolved.kind === 'builtin') {
+      // 빌트인 양식은 DB에 없고 코드에서 번들 생성 — 판정(저장 양식명 우선, 옛 문서만 제목)은 resolveDocumentTemplate 하나만.
+      // 번들이 없으면 PDF가 양식(표·조항·결재란) 대신 마크다운 텍스트로 렌더된다.
+      const builtin = resolveBuiltinTemplateBundle(resolved.id);
       if (builtin) {
         templateName = builtin.name;
         templateBundle = builtin.bundle;
-      } else {
-        const { data: templateData } = await adminClient
-          .from('templates')
-          .select('name, description, content, placeholders')
-          .eq('id', doc.template_id)
-          .maybeSingle();
-        if (templateData) {
-          templateName = templateData.name ?? '';
-          storedTemplateName = templateName;
-          templateBundle = parseTemplateBundle(templateData.content, {
-            name: templateData.name,
-            description: templateData.description,
-            placeholders: templateData.placeholders,
-          });
-        }
       }
-    }
-    // 빌트인 템플릿으로 생성됐지만 template_id가 저장되지 않은(null) 문서 보정.
-    // buildDocumentInsertPayload가 '__builtin_' ID를 FK 제약 때문에 저장하지 않아 template_id=null이 됨
-    // → 저장된 양식명(__template_name, 제목은 사용자가 바꿀 수 있음) 우선, 없으면 제목으로 번들 복원. 없으면 PDF가 텍스트로 렌더됨.
-    if (!templateBundle) {
-      const embedded = readDocumentInputs(doc);
-      const byName = (embedded.inputs.__template_name ? resolveBuiltinTemplateBundleByName(embedded.inputs.__template_name) : null)
-        ?? resolveBuiltinTemplateBundleByName(doc.title);
-      if (byName) {
-        templateName = byName.name;
-        templateBundle = byName.bundle;
+    } else if (resolved.kind === 'custom') {
+      // 커스텀 DB 템플릿 문서는 이름·제목으로 빌트인을 추론하지 않는다(설계 R1')
+      const { data: templateData } = await adminClient
+        .from('templates')
+        .select('name, description, content, placeholders')
+        .eq('id', resolved.templateId)
+        .maybeSingle();
+      if (templateData) {
+        templateName = templateData.name ?? '';
+        storedTemplateName = templateName;
+        templateBundle = parseTemplateBundle(templateData.content, {
+          name: templateData.name,
+          description: templateData.description,
+          placeholders: templateData.placeholders,
+        });
       }
     }
   } catch { /* 이름 없으면 그냥 진행 */ }
@@ -190,6 +184,7 @@ export async function loadDownloadContext(
     : '';
 
   return {
+    resolved,
     // 당사자 서명 문서는 작성자 서명을 어떤 경로(PDF 덧붙임·DOCX/HWPX 주입·미리보기)에도 넣지 않는다 — 출발점에서 비운다
     signatureBuffer: isPartySignedTemplateName(templateName) ? null : signatureBuffer,
     signerName,
@@ -201,5 +196,22 @@ export async function loadDownloadContext(
     isCompanyIssuedDocument,
     companySealBuffer,
     proposalPreviewHtml,
+  };
+}
+
+/**
+ * 포맷 규칙·분기 결정의 판단 재료. 화면(use-download-formats)과 같은 기준으로 만든다.
+ * storageExt 는 허용된 생성 경로일 때만(위조 경로는 저장 파일 없음으로 본다 — serveStoredFile 과 같은 검사).
+ */
+export function downloadFactsOf(doc: DownloadDoc, context: Pick<DownloadContext, 'resolved' | 'storedTemplateName'>): {
+  facts: DownloadFormatFacts;
+  rerenderable: boolean;
+} {
+  const { body, hasInputs } = readDocumentInputs(doc);
+  const isLabelContent = !hasInputs && body.startsWith('[') && body.length < 200;
+  const storageExt = checkRowStoragePath(doc.storage_path, 'document', 'download/plan', doc.id) ? storageExtOf(doc.storage_path) : null;
+  return {
+    facts: { resolved: context.resolved, templateName: context.storedTemplateName || null, storageExt, isLabelContent },
+    rerenderable: !isLabelContent && body.length > 50,
   };
 }

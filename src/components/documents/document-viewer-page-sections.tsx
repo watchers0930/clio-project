@@ -6,8 +6,8 @@ import { documentStatusLabel } from '@/lib/documents/document-status';
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Download, GitBranch, Link2, MoreHorizontal, Printer, Search } from 'lucide-react';
 import { Spinner } from '@/components/ui';
 import { HtmlPreviewFrame } from '@/components/documents/html-preview-frame';
-import { useServerRenderedPreview, BUILTIN_FORM_TITLE_RE } from '@/components/documents/use-server-rendered-preview';
-
+import { useServerRenderedPreview } from '@/components/documents/use-server-rendered-preview';
+import { resolveDocumentTemplate } from '@/lib/templates/resolve-document-template';
 import { renderProposalDocumentHtml } from '@/lib/templates/proposal-render';
 import { kstDateFromISO } from '@/lib/utils/date-kst';
 import { composeInputsContent, readDocumentInputs, stripEmbeddedInputs } from '@/lib/documents/embedded-inputs';
@@ -320,7 +320,7 @@ export function DocumentViewerContent({
   // 양식 렌더 대상 판별(훅 규칙상 early return 전에 호출)
   const isServerTemplate = !isProposal && !!doc.template_id;
   const hasEmbeddedInputs = readDocumentInputs(doc).hasInputs;
-  const isBuiltinForm = !isProposal && !isServerTemplate && hasEmbeddedInputs && BUILTIN_FORM_TITLE_RE.test(doc.title);
+  const isBuiltinForm = !isProposal && !isServerTemplate && hasEmbeddedInputs && resolveDocumentTemplate(doc).kind === 'builtin';
   const useHtmlPreview = !fileBased && (isServerTemplate || isBuiltinForm);
   const serverPreview = useServerRenderedPreview(
     // 서버 양식 미리보기 판별은 '입력값 주석 + 본문' 기준 — 칸 값을 합쳐 넘긴다

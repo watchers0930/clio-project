@@ -23,6 +23,7 @@ import { resolveDocumentLinks } from '@/lib/documents/document-links';
 import { buildDocumentInsertPayload, loadSourceChunksFromFiles } from '@/app/api/generate/route-helpers';
 import { kstDateStr, kstDateFromISO } from '@/lib/utils/date-kst';
 import { composeInputsContent } from '@/lib/documents/embedded-inputs';
+import { storageExtOf } from '@/lib/documents/download-format';
 
 export const maxDuration = 60;
 
@@ -126,6 +127,8 @@ export async function GET(request: NextRequest) {
         originDocumentId: d.origin_document_id ?? null,
         originContext: d.origin_context ?? null,
         outputFormat: d.output_format ?? null,
+        // 다운로드 포맷 선택지용 — 저장 경로 자체는 내려주지 않는다
+        storageExt: storageExtOf(d.storage_path),
       };
     }).sort((a, b) => `${b.createdAt}`.localeCompare(`${a.createdAt}`));
 
@@ -267,6 +270,8 @@ export async function POST(request: NextRequest) {
       versionFields: links.versionFields,
       originDocumentId,
       originContext,
+      // 사용자 세션 INSERT — 본문 주석의 양식명은 클라이언트 값이라 서버가 덮는다(빌트인만 정식 이름, DB 템플릿은 삭제)
+      serverTemplateName: builtinTemplate ? builtinTemplate.name : null,
     });
     const { data: newDoc, error } = await supabase.from('documents').insert(payload).select().single();
 

@@ -13,7 +13,7 @@ import { loadCompanyLogoContext } from '@/lib/settings/company-logo';
 import { resolveBuiltinTemplate } from '@/lib/templates/builtin';
 import { kstDateStr, kstTimeStr } from '@/lib/utils/date-kst';
 import { filterAccessibleSourceFiles } from '@/lib/generation/source-access';
-import { splitInputsContent, stripEmbeddedInputs } from '@/lib/documents/embedded-inputs';
+import { serverTemplateNameFor, splitInputsContent, stripEmbeddedInputs, withServerTemplateName } from '@/lib/documents/embedded-inputs';
 import { scheduleDocumentEmbedding } from '@/lib/ai/embed-document';
 
 const FONT_MAP: Record<string, string> = {
@@ -302,13 +302,16 @@ export function buildDocumentInsertPayload(params: {
   originDocumentId?: string | null;
   originContext?: string | null;
   outputFormat?: string | null;
+  /** 양식명은 서버가 확정(본문 주석 값 불신) — undefined 그대로 / null 삭제 / 문자열 그 값(withServerTemplateName) */
+  serverTemplateName?: string | null;
 }): DocumentInsertPayload {
   // 저장 경로가 만든 '입력값 주석 + 본문'을 DB 경계에서 본문과 입력값 칸으로 나눈다(본문에는 주석을 남기지 않음)
   const split = splitInputsContent(params.content);
+  const inputValues = withServerTemplateName(split.inputValues, params.serverTemplateName);
   const payload: DocumentInsertPayload = {
     title: params.title,
     content: split.content,
-    ...(split.inputValues ? { input_values: split.inputValues } : {}),
+    ...(inputValues ? { input_values: inputValues } : {}),
     source_file_ids: params.sourceFileIds ?? [],
     instructions: params.instructions ?? null,
     status: params.status,
@@ -363,6 +366,8 @@ export async function persistCompletedRender(params: {
     versionFields,
     originDocumentId,
     originContext,
+    // 휴가원은 서버 입력값(serverLeaveInputs)에 이미 양식명이 있다 — 그 밖은 AI 본문에 든 주석의 양식명을 믿지 않는다
+    serverTemplateName: params.templateName === undefined ? null : serverTemplateNameFor(templateId, params.templateName),
   });
   // storage_path 는 사용자 세션 쓰기가 막혀 있어(054) 인증 확인을 마친 서버가 service role 로 넣는다 — created_by 는 인증 사용자 그대로
   const { data: newDoc, error: insertErr } = await createAdminSupabaseClient().from('documents').insert(payload).select().single();

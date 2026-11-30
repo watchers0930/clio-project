@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { EmptyState } from '@/components/ui';
 import type { DocumentItem } from '@/components/documents/page-types';
+import { pickDownloadFormat } from '@/components/documents/use-download-formats';
 
 interface DocumentsListSectionProps {
   docs: DocumentItem[];
@@ -20,12 +21,6 @@ interface DocumentsListSectionProps {
 
 const ALL_TAB = '전체';
 
-function downloadLabel(doc: DocumentItem) {
-  if (doc.outputFormat === 'pdf') return 'PDF';
-  if (doc.outputFormat) return doc.outputFormat.toUpperCase();
-  if (doc.template === '업무협약서(MOU)') return 'PDF';
-  return '다운로드';
-}
 
 export function DocumentsListSection({
   docs,
@@ -53,6 +48,13 @@ export function DocumentsListSection({
     }
     return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
   }, [docs]);
+
+  // 행마다 실제로 받게 될 포맷(handleDownload와 같은 규칙). 판정이 입력값 주석 JSON을 파싱하므로
+  // 목록(docs)이 바뀔 때만 계산한다 — 탭 전환·선택 체크 등 재렌더마다 반복하지 않게
+  const downloadLabels = useMemo(
+    () => new Map(docs.map((d) => [d.id, pickDownloadFormat(d).toUpperCase()])),
+    [docs],
+  );
 
   const filteredDocs = useMemo(
     () => (activeType === ALL_TAB ? docs : docs.filter((d) => (d.template || '기타') === activeType)),
@@ -145,7 +147,7 @@ export function DocumentsListSection({
               {/* 액션 */}
               <div className="flex items-center gap-1 shrink-0">
                 <RowAction onClick={() => onOpenDocument(doc)} primary>{doc.status === '초안' ? '검토' : '열기'}</RowAction>
-                <RowAction onClick={() => onDownload(doc)}>{downloadLabel(doc)}</RowAction>
+                <RowAction onClick={() => onDownload(doc)}>{downloadLabels.get(doc.id) ?? '다운로드'}</RowAction>
                 <RowAction onClick={() => onOpenShare(doc)}>공유</RowAction>
                 <RowAction onClick={() => onOpenVersionPanel(doc.id)}>버전</RowAction>
                 <RowAction onClick={() => onDelete(doc.id)} danger>삭제</RowAction>

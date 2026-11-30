@@ -11,7 +11,7 @@ import OpenAI from 'openai';
 import { recordAuditEvent } from '@/lib/audit';
 import { canManageDocument, getUserRoleInfo } from '@/lib/permissions';
 import { createNotifications } from '@/lib/notifications/create-notification';
-import { getEmbeddedInputsPrefix } from '@/lib/documents/embedded-inputs';
+import { getEmbeddedInputsPrefix, preserveServerOwnedInputs, readDocumentInputs, splitInputsContent } from '@/lib/documents/embedded-inputs';
 import { scheduleDocumentEmbedding } from '@/lib/ai/embed-document';
 import {
   buildCurrentDocumentUpdate,
@@ -249,7 +249,14 @@ ${feedbackList}
 
     // 문서 content + version_number 업데이트
     const { updatePayload, nextVersionNumber } = buildCurrentDocumentUpdate(versionedDoc, updatedContent);
-    const { error: updateError } = await admin.from('documents').update(updatePayload).eq('id', documentId);
+    // 첫 줄이 입력값 주석이면(찾아 바꾸기로 만든 것 포함) 칸으로 나누고 양식명은 현재 값으로 — service role 저장은
+    // DB 이름 보호 트리거(076)를 거치지 않으므로 PATCH 와 같은 규칙을 여기서 적용한다
+    const split = splitInputsContent(updatedContent);
+    const current = readDocumentInputs(doc);
+    const savePayload = split.inputValues
+      ? { ...updatePayload, content: split.content, input_values: preserveServerOwnedInputs(current.hasInputs ? current.inputs : null, split.inputValues) }
+      : updatePayload;
+    const { error: updateError } = await admin.from('documents').update(savePayload).eq('id', documentId);
 
     if (updateError) throw updateError;
     scheduleDocumentEmbedding(documentId, authUserId); // 본문이 바뀌었으니 검색 벡터 재생성 — 응답 후

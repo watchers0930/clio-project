@@ -4,6 +4,9 @@ import { buildApprovalLine, type OrgMember } from "@/lib/approval/build-line";
 import { ApiError, databaseError } from "@/lib/http/api-error";
 import { leaveView } from "./leave-service";
 import { createNotifications } from "@/lib/notifications/create-notification";
+import { resolveDocumentTemplate } from "@/lib/templates/resolve-document-template";
+import { approvalDepthFor } from "@/lib/approval/approval-template-rules";
+import { loadApprovalDbTemplate } from "@/lib/approval/approval-template-source";
 type Client = SupabaseClient<Database>;
 export async function linkedLeave(admin: Client, documentId: string) {
   const { data, error } = await admin
@@ -21,23 +24,21 @@ export async function submitLeaveApproval(
 ) {
   const doc = await admin
     .from("documents")
-    .select("id,title,template_id,created_by")
+    .select("id,title,template_id,created_by,content,input_values")
     .eq("id", documentId)
     .eq("created_by", userId)
     .maybeSingle();
   databaseError(doc.error);
   if (!doc.data) throw new ApiError("본인의 문서를 찾을 수 없습니다.", 404);
-  let depth = 3;
-  if (doc.data.template_id) {
-    const template = await admin
-      .from("templates")
-      .select("approval_depth")
-      .eq("id", doc.data.template_id)
-      .maybeSingle();
-    databaseError(template.error);
-    depth = Number(template.data?.approval_depth) || 3;
-  }
-  if (/휴가원/.test(doc.data.title ?? "")) depth = 3;
+  // 깊이는 상신·결재선 미리보기와 같은 규칙(연결 휴가: 템플릿 설정값, 없으면 3) — 제목으로 판정하지 않는다
+  const resolved = resolveDocumentTemplate(doc.data);
+  const template = await loadApprovalDbTemplate(admin, resolved);
+  const depth = approvalDepthFor({
+    resolved,
+    dbTemplateName: template?.name ?? null,
+    dbTemplateDepth: template?.approvalDepth ?? null,
+    leaveLinked: true,
+  });
   const members = await admin
     .from("users")
     .select(

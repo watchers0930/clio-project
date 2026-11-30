@@ -9,7 +9,6 @@ export const statusDot: Record<string, string> = {
 };
 
 export const FONT_OPTIONS = ['맑은 고딕', '나눔고딕', '바탕', '돋움', '굴림', '나눔명조', 'Arial', 'Times New Roman'];
-export const DOWNLOAD_FORMAT_OPTIONS = ['docx', 'hwpx', 'pdf'] as const;
 export const TEMPLATE_ICONS: Record<string, string> = {
   '주간업무': '📊',
   '회의록': '📝',

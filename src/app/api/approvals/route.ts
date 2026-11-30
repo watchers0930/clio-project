@@ -8,12 +8,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createNotifications } from '@/lib/notifications/create-notification';
 import { buildApprovalLine, type OrgMember } from '@/lib/approval/build-line';
 import { checkRowStoragePath } from '@/lib/storage/files-bucket';
-import { readDocumentInputs } from '@/lib/documents/embedded-inputs';
+import { resolveDocumentTemplate } from '@/lib/templates/resolve-document-template';
+import { approvalDepthFor, requiresLeaveLinkage } from '@/lib/approval/approval-template-rules';
+import { loadApprovalDbTemplate, type ApprovalDbTemplate } from '@/lib/approval/approval-template-source';
 
 export const maxDuration = 30;
-
-// 결재 깊이 미설정 템플릿의 기본값(담당 + 직속 상위 1명).
-const DEFAULT_DEPTH = 2;
 
 // POST /api/approvals — 문서 상신(결재 올리기)
 // body { documentId } — 본인이 작성한 문서만 상신 가능
@@ -54,8 +53,12 @@ export async function POST(request: NextRequest) {
     }
   } catch(error) { return errorResponse(error); }
 
-  // 양식명은 입력값 칸(없으면 옛 본문 주석)에서 읽는다 — 본문 문자열 검색은 주석 제거 후 동작하지 않음
-  if (/휴가원/.test(doc.title ?? '') || readDocumentInputs(doc).inputs.__template_name === '휴가원') return NextResponse.json({success:false,error:'휴가 신청 연결 후 상신해 주세요.'},{status:409});
+  // 양식 판정은 단일 함수(저장 양식명 우선) — 제목만 '휴가원'인 직접 작성 문서는 휴가 연결을 요구하지 않는다
+  const resolved = resolveDocumentTemplate(doc);
+  let dbTemplate: ApprovalDbTemplate | null;
+  try { dbTemplate = await loadApprovalDbTemplate(admin, resolved); }
+  catch (error) { return errorResponse(error); }
+  if (requiresLeaveLinkage(resolved, dbTemplate?.name ?? null)) return NextResponse.json({success:false,error:'휴가 신청 연결 후 상신해 주세요.'},{status:409});
 
   // 진행 중 결재 중복 방지
   const { data: existing } = await admin
@@ -66,15 +69,10 @@ export async function POST(request: NextRequest) {
     .maybeSingle();
   if (existing) return NextResponse.json({ success: false, error: '이미 결재가 진행 중입니다.' }, { status: 409 });
 
-  // 결재 깊이
-  let depth = DEFAULT_DEPTH;
-  if (doc.template_id) {
-    const { data: tmpl } = await admin.from('templates').select('approval_depth').eq('id', doc.template_id).maybeSingle();
-    const d = (tmpl?.approval_depth ?? null) as number | null;
-    if (d && d >= 1) depth = d;
-  }
-  // 결재란 3칸 양식(품의서 기안/검토/승인, 휴가원·주간업무 담당/팀장/대표, 회의록)은 3단계 결재
-  if (/품의서|휴가원|주간업무|회의록/.test(doc.title ?? '')) depth = 3;
+  // 결재 깊이 — 미리보기·휴가 상신과 같은 규칙(approvalDepthFor)
+  const depth = approvalDepthFor({
+    resolved, dbTemplateName: dbTemplate?.name ?? null, dbTemplateDepth: dbTemplate?.approvalDepth ?? null, leaveLinked: false,
+  });
 
   // 조직도 + 신청자 서명
   const { data: members } = await admin

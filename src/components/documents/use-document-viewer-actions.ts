@@ -5,6 +5,9 @@ import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction, use
 import { patchDocument, type DocumentPatch } from '@/lib/documents/patch-document';
 import type { DocumentItem as Document } from '@/components/documents/page-types';
 import type { useToast } from '@/components/ui/toast';
+import { pickDownloadFormat } from '@/components/documents/use-download-formats';
+import { downloadErrorText, downloadRejectedError } from '@/components/documents/download-error';
+import { downloadDocumentFile } from '@/lib/documents/download-document';
 
 interface ConfirmApi {
   openConfirm: (title: string, description: string | undefined, onConfirm: () => void) => void;
@@ -15,7 +18,6 @@ interface UseDocumentViewerActionsParams extends ConfirmApi {
   docs: Document[];
   setDocs: Dispatch<SetStateAction<Document[]>>;
   selectedFont: string;
-  downloadFormat: string;
   toast: ReturnType<typeof useToast>;
 }
 
@@ -23,7 +25,6 @@ export function useDocumentViewerActions({
   docs,
   setDocs,
   selectedFont,
-  downloadFormat,
   toast,
   openConfirm,
   closeConfirm,
@@ -171,9 +172,10 @@ export function useDocumentViewerActions({
     });
   };
 
-  const handleDownload = async (doc: Document) => {
+  /** format: 뷰어에서 고른 포맷(목록 카드처럼 없으면 문서 기본 포맷). 허용 목록 밖이면 기본 포맷으로 보정 */
+  const handleDownload = async (doc: Document, format?: string) => {
     try {
-      const effectiveDownloadFormat = doc.outputFormat ?? (doc.template === '업무협약서(MOU)' ? 'pdf' : downloadFormat);
+      const effectiveDownloadFormat = pickDownloadFormat(doc, format);
       if (effectiveDownloadFormat === 'pdf') {
         // 팝업은 클릭 제스처 내에서 먼저 열어야 차단되지 않는다 (await 전에 open).
         const printWindow = window.open('', '_blank');
@@ -181,7 +183,7 @@ export function useDocumentViewerActions({
         printWindow.document.write('<!doctype html><meta charset="utf-8"><title>문서 여는 중…</title><body style="font-family:sans-serif;padding:24px;color:#555">문서를 불러오는 중입니다…</body>');
         try {
           const res = await fetch(`/api/documents/${doc.id}/download?font=${encodeURIComponent(selectedFont)}&format=pdf`);
-          if (!res.ok) throw new Error('다운로드 실패');
+          if (!res.ok) throw await downloadRejectedError(res);
           const contentType = res.headers.get('Content-Type') ?? '';
           if (contentType.includes('application/pdf')) {
             // 서버가 실제 PDF 바이너리를 반환(v7.68.0~): blob URL로 열어 브라우저 PDF 뷰어로 표시(보기·인쇄·저장 가능)
@@ -206,13 +208,32 @@ export function useDocumentViewerActions({
       }
 
       const res = await fetch(`/api/documents/${doc.id}/download?font=${encodeURIComponent(selectedFont)}&format=${effectiveDownloadFormat}`);
-      if (!res.ok) throw new Error('다운로드 실패');
+      if (!res.ok) throw await downloadRejectedError(res);
 
       const blob = await res.blob();
       triggerBrowserDownload(blob, `${doc.title}.${effectiveDownloadFormat}`);
-    } catch {
-      toast.error('다운로드에 실패했습니다.');
+    } catch (e) {
+      toast.error(downloadErrorText(e));
     }
+  };
+
+  /**
+   * 버전 패널 다운로드. 목록에 있는 문서(루트별 최신)는 뷰어와 같은 handleDownload,
+   * 목록에 없는 옛 버전은 형식 판단 재료(content·저장 확장자 등)가 없으므로 형식을 지정하지 않는
+   * 단일 경로(downloadDocumentFile)로 받아 서버가 문서 기본 형식으로 정하게 한다(설계 §2.7 P4).
+   * templateName: 버전 묶음 루트 문서의 양식명(제안서 판정용).
+   * 반환: 목록에 있는 문서였는지(호출부가 패널을 닫을지 결정).
+   */
+  const handleVersionDownload = (id: string, title: string, templateName: string | null | undefined): boolean => {
+    const listed = docs.find((item) => item.id === id);
+    if (listed) {
+      void handleDownload(listed);
+      return true;
+    }
+    void downloadDocumentFile(id, title, templateName).then((err) => {
+      if (err) toast.error(err);
+    });
+    return false;
   };
 
   const handleDownloadAiContext = async (docId: string, lang: 'ko' | 'en') => {
@@ -280,6 +301,7 @@ export function useDocumentViewerActions({
     handleComplete,
     handleRevertToDraft,
     handleDownload,
+    handleVersionDownload,
     handleDownloadAiContext,
     handleViewerClose,
   };
