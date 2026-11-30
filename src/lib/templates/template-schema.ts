@@ -190,164 +190,46 @@ function buildDefaultHtml(name: string, sections: TemplateSectionDefinition[]) {
   ].join('\n');
 }
 
+/** 분석된 문서 플레이스홀더 → 입력 칸(text). 객체가 아닌 항목은 버린다 */
+function placeholderFieldsOf(placeholders: unknown): TemplateFieldDefinition[] {
+  return Array.isArray(placeholders)
+    ? placeholders
+        .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+        .map((item, index) => ({
+          key: String(item.key ?? `placeholder_${index + 1}`),
+          label: String(item.label ?? item.key ?? `플레이스홀더 ${index + 1}`),
+          type: 'text' as const,
+          placeholder: typeof item.context === 'string' ? item.context : undefined,
+        }))
+    : [];
+}
+
+/** 기본 칸 뒤에 같은 key 가 없는 플레이스홀더 칸만 덧붙인다 */
+function mergeFields(base: TemplateFieldDefinition[], placeholders: unknown): TemplateFieldDefinition[] {
+  return [...base, ...placeholderFieldsOf(placeholders).filter((field) => !base.some((b) => b.key === field.key))];
+}
+
+/** 이름으로 정해진 양식(같은 이름의 DB 템플릿 포함) — 순서 = 판정 우선순위. 예전엔 양식마다 같은 병합 블록이 복사돼 있었다 */
+const NAMED_TEMPLATE_BUNDLES: ReadonlyArray<readonly [(name: string) => boolean, () => TemplateBundle]> = [
+  [isProposalTemplateName, createProposalTemplateBundle],
+  [isBusinessPlanTemplateName, createBusinessPlanTemplateBundle],
+  [isEmploymentCertificateTemplateName, createEmploymentCertificateTemplateBundle],
+  [isLeaveApplicationTemplateName, createLeaveApplicationTemplateBundle],
+  [isApprovalRequestTemplateName, createApprovalRequestTemplateBundle],
+  [isWeeklyReportTemplateName, createWeeklyReportTemplateBundle],
+  [isStandardLaborContractTemplateName, createStandardLaborContractTemplateBundle],
+];
+
 export function createTemplateBundle(params: {
   name: string;
   description?: string | null;
   outline?: string | null;
   placeholders?: unknown;
 }) {
-  if (isProposalTemplateName(params.name)) {
-    const proposalBundle = createProposalTemplateBundle();
-    const placeholderFields = Array.isArray(params.placeholders)
-      ? params.placeholders
-          .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-          .map((item, index) => ({
-            key: String(item.key ?? `placeholder_${index + 1}`),
-            label: String(item.label ?? item.key ?? `플레이스홀더 ${index + 1}`),
-            type: 'text' as const,
-            placeholder: typeof item.context === 'string' ? item.context : undefined,
-          }))
-      : [];
-
-    return {
-      ...proposalBundle,
-      fields: [
-        ...proposalBundle.fields,
-        ...placeholderFields.filter((field) => !proposalBundle.fields.some((base) => base.key === field.key)),
-      ],
-    };
-  }
-
-  if (isBusinessPlanTemplateName(params.name)) {
-    const bpBundle = createBusinessPlanTemplateBundle();
-    const placeholderFields = Array.isArray(params.placeholders)
-      ? params.placeholders
-          .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-          .map((item, index) => ({
-            key: String(item.key ?? `placeholder_${index + 1}`),
-            label: String(item.label ?? item.key ?? `플레이스홀더 ${index + 1}`),
-            type: 'text' as const,
-            placeholder: typeof item.context === 'string' ? item.context : undefined,
-          }))
-      : [];
-
-    return {
-      ...bpBundle,
-      fields: [
-        ...bpBundle.fields,
-        ...placeholderFields.filter((field) => !bpBundle.fields.some((base) => base.key === field.key)),
-      ],
-    };
-  }
-
-  if (isEmploymentCertificateTemplateName(params.name)) {
-    const certificateBundle = createEmploymentCertificateTemplateBundle();
-    const placeholderFields = Array.isArray(params.placeholders)
-      ? params.placeholders
-          .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-          .map((item, index) => ({
-            key: String(item.key ?? `placeholder_${index + 1}`),
-            label: String(item.label ?? item.key ?? `플레이스홀더 ${index + 1}`),
-            type: 'text' as const,
-            placeholder: typeof item.context === 'string' ? item.context : undefined,
-          }))
-      : [];
-
-    return {
-      ...certificateBundle,
-      fields: [
-        ...certificateBundle.fields,
-        ...placeholderFields.filter((field) => !certificateBundle.fields.some((base) => base.key === field.key)),
-      ],
-    };
-  }
-
-  if (isLeaveApplicationTemplateName(params.name)) {
-    const leaveBundle = createLeaveApplicationTemplateBundle();
-    const placeholderFields = Array.isArray(params.placeholders)
-      ? params.placeholders
-          .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-          .map((item, index) => ({
-            key: String(item.key ?? `placeholder_${index + 1}`),
-            label: String(item.label ?? item.key ?? `플레이스홀더 ${index + 1}`),
-            type: 'text' as const,
-            placeholder: typeof item.context === 'string' ? item.context : undefined,
-          }))
-      : [];
-
-    return {
-      ...leaveBundle,
-      fields: [
-        ...leaveBundle.fields,
-        ...placeholderFields.filter((field) => !leaveBundle.fields.some((base) => base.key === field.key)),
-      ],
-    };
-  }
-
-  if (isApprovalRequestTemplateName(params.name)) {
-    const approvalBundle = createApprovalRequestTemplateBundle();
-    const placeholderFields = Array.isArray(params.placeholders)
-      ? params.placeholders
-          .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-          .map((item, index) => ({
-            key: String(item.key ?? `placeholder_${index + 1}`),
-            label: String(item.label ?? item.key ?? `플레이스홀더 ${index + 1}`),
-            type: 'text' as const,
-            placeholder: typeof item.context === 'string' ? item.context : undefined,
-          }))
-      : [];
-
-    return {
-      ...approvalBundle,
-      fields: [
-        ...approvalBundle.fields,
-        ...placeholderFields.filter((field) => !approvalBundle.fields.some((base) => base.key === field.key)),
-      ],
-    };
-  }
-
-  if (isWeeklyReportTemplateName(params.name)) {
-    const weeklyBundle = createWeeklyReportTemplateBundle();
-    const placeholderFields = Array.isArray(params.placeholders)
-      ? params.placeholders
-          .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-          .map((item, index) => ({
-            key: String(item.key ?? `placeholder_${index + 1}`),
-            label: String(item.label ?? item.key ?? `플레이스홀더 ${index + 1}`),
-            type: 'text' as const,
-            placeholder: typeof item.context === 'string' ? item.context : undefined,
-          }))
-      : [];
-
-    return {
-      ...weeklyBundle,
-      fields: [
-        ...weeklyBundle.fields,
-        ...placeholderFields.filter((field) => !weeklyBundle.fields.some((base) => base.key === field.key)),
-      ],
-    };
-  }
-
-  if (isStandardLaborContractTemplateName(params.name)) {
-    const laborBundle = createStandardLaborContractTemplateBundle();
-    const placeholderFields = Array.isArray(params.placeholders)
-      ? params.placeholders
-          .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-          .map((item, index) => ({
-            key: String(item.key ?? `placeholder_${index + 1}`),
-            label: String(item.label ?? item.key ?? `플레이스홀더 ${index + 1}`),
-            type: 'text' as const,
-            placeholder: typeof item.context === 'string' ? item.context : undefined,
-          }))
-      : [];
-
-    return {
-      ...laborBundle,
-      fields: [
-        ...laborBundle.fields,
-        ...placeholderFields.filter((field) => !laborBundle.fields.some((base) => base.key === field.key)),
-      ],
-    };
+  const named = NAMED_TEMPLATE_BUNDLES.find(([matches]) => matches(params.name));
+  if (named) {
+    const bundle = named[1]();
+    return { ...bundle, fields: mergeFields(bundle.fields, params.placeholders) };
   }
 
   const outline = (params.outline ?? '').trim() || `# ${params.name}\n## 개요\n## 주요 내용\n## 결론`;
@@ -359,17 +241,6 @@ export function createTemplateBundle(params: {
         ? EMPLOYMENT_CERTIFICATE_OUTLINE
       : outline;
   const sections = parseOutlineSections(resolvedOutline);
-  const placeholderFields = Array.isArray(params.placeholders)
-    ? params.placeholders
-        .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
-        .map((item, index) => ({
-          key: String(item.key ?? `placeholder_${index + 1}`),
-          label: String(item.label ?? item.key ?? `플레이스홀더 ${index + 1}`),
-          type: 'text' as const,
-          placeholder: typeof item.context === 'string' ? item.context : undefined,
-        }))
-    : [];
-
   const baseFields: TemplateFieldDefinition[] = isWorklogTemplateName(params.name)
     ? [...WORKLOG_FIELDS]
     : isBusinessPlanTemplateName(params.name)
@@ -377,10 +248,7 @@ export function createTemplateBundle(params: {
       : isEmploymentCertificateTemplateName(params.name)
         ? [...EMPLOYMENT_CERTIFICATE_FIELDS]
       : DEFAULT_FIELDS;
-  const fields = [
-    ...baseFields,
-    ...placeholderFields.filter((field) => !baseFields.some((base) => base.key === field.key)),
-  ];
+  const fields = mergeFields(baseFields, params.placeholders);
 
   return {
     version: 1 as const,
