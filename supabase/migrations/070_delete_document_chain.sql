@@ -5,7 +5,7 @@ declare expected record; existing record;
 begin
   for expected in select * from (values
     ('public.delete_document_chain(uuid,uuid,boolean)','record','v','31e8de36a9c16f44b048286e8df7108a'),
-    ('public.submit_document_approval(uuid,uuid,jsonb,text)','uuid','v','27b36526e8d809439db900e864c58ef6')
+    ('public.submit_document_approval(uuid,uuid,jsonb,text)','uuid','v','be08fa9db819989c2fc2468db301e506')
   ) as x(signature, return_type, volatility, body_hash) loop
     select p.* into existing from pg_proc p where p.oid=to_regprocedure(expected.signature);
     if found then

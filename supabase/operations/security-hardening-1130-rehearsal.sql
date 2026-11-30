@@ -13,7 +13,7 @@ declare expected record; existing record;
 begin
   for expected in select * from (values
     ('public.delete_document_chain(uuid,uuid,boolean)','record','v','31e8de36a9c16f44b048286e8df7108a'),
-    ('public.submit_document_approval(uuid,uuid,jsonb,text)','uuid','v','27b36526e8d809439db900e864c58ef6')
+    ('public.submit_document_approval(uuid,uuid,jsonb,text)','uuid','v','be08fa9db819989c2fc2468db301e506')
   ) as x(signature, return_type, volatility, body_hash) loop
     select p.* into existing from pg_proc p where p.oid=to_regprocedure(expected.signature);
     if found then
@@ -500,7 +500,7 @@ begin
    where s.nspname = 'public' and p.proname in ('delete_document_chain','submit_document_approval','consume_rate_limit','replace_file_chunks')
      and not has_function_privilege('authenticated', p.oid, 'execute') and has_function_privilege('service_role', p.oid, 'execute');
   if n <> 4 then raise exception '확인1 실패: 서버 전용 함수 권한 %/4', n; end if;
-  if to_regprocedure('public.replace_local_file_chunks(uuid,jsonb)') is null then raise exception '확인1 실패: replace_local_file_chunks 없음'; end if;
+  if to_regprocedure('public.replace_local_file_chunks(jsonb,jsonb)') is null then raise exception '확인1 실패: replace_local_file_chunks 없음'; end if;
   -- 2) RLS 테이블 중 활성 사용자 정책 누락 0개(api_rate_limits 제외)
   select count(*) into n from pg_tables t
    where t.schemaname = 'public' and t.rowsecurity and t.tablename <> 'api_rate_limits'
