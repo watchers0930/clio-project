@@ -59,7 +59,11 @@ export async function GET(
           action: 'share.link.auto_revoke',
           targetType: link.resource_type,
           targetId: link.resource_id,
-          details: { link_id: link.id, created_by: link.created_by, reason: right },
+          // 복구·추적용(토큰은 비밀이라 남기지 않는다)
+          details: {
+            link_id: link.id, created_by: link.created_by, reason: right,
+            title: link.title, expires_at: link.expires_at, has_password: !!link.password_hash,
+          },
         });
       }
       return NextResponse.json({ error: '존재하지 않는 링크입니다.' }, { status: 404 });

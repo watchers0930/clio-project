@@ -144,7 +144,7 @@ interface InternalShareSectionProps {
   departments: ShareDepartment[];
   internalShares: InternalShareItem[];
   loadingInternalData: boolean;
-  /** 공유 관리 권한 없음(현황 조회 canManage=false 또는 403) — 폼 대신 안내 */
+  /** 공유 관리 권한 없음(현황 조회 canManage=false 또는 403) — 추가 폼·해제 버튼 대신 안내, 현황은 읽기 전용 */
   denied: boolean;
   submittingInternalShare: boolean;
   removingShareId: string | null;
@@ -172,15 +172,13 @@ export function InternalShareSection({
   onGrantInternalShare,
   onRemoveInternalShare,
 }: InternalShareSectionProps) {
-  if (denied) {
-    return (
-      <p className="px-6 py-5 text-sm text-foreground-secondary">
-        이 대상의 공유를 관리할 권한이 없습니다. 작성자(파일은 업로더)나 관리자에게 요청하세요.
-      </p>
-    );
-  }
   return (
     <div className="flex flex-col gap-5 px-6 py-5">
+      {denied ? (
+        <p className="text-sm text-foreground-secondary">
+          이 대상의 공유를 관리할 권한이 없습니다. 작성자(파일은 업로더)나 관리자에게 요청하세요.
+        </p>
+      ) : (
       <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface-tertiary p-4">
         <div className="flex items-center gap-2">
           <button onClick={() => onTargetTypeChange('user')} className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${targetType === 'user' ? 'bg-foreground text-white' : 'border border-border bg-white text-foreground-secondary'}`}>
@@ -220,6 +218,7 @@ export function InternalShareSection({
           ) : '내부 공유 추가'}
         </button>
       </div>
+      )}
 
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
@@ -248,9 +247,11 @@ export function InternalShareSection({
                       {share.granter?.name ? ` · ${share.granter.name} 부여` : ''}
                     </p>
                   </div>
-                  <button onClick={() => onRemoveInternalShare(share.id)} disabled={removingShareId === share.id} className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs text-foreground-secondary hover:bg-surface-secondary disabled:opacity-40">
-                    {removingShareId === share.id ? '해제 중...' : '해제'}
-                  </button>
+                  {denied ? null : (
+                    <button onClick={() => onRemoveInternalShare(share.id)} disabled={removingShareId === share.id} className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs text-foreground-secondary hover:bg-surface-secondary disabled:opacity-40">
+                      {removingShareId === share.id ? '해제 중...' : '해제'}
+                    </button>
+                  )}
                 </div>
               );
             })}
