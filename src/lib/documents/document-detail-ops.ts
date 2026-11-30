@@ -71,7 +71,7 @@ export async function loadDocumentDetail(
       .order('version_number', { ascending: true }),
     admin
       .from('shared_links')
-      .select('id, token, created_at, expires_at, view_count, password_hash')
+      .select('id, token, created_at, created_by, expires_at, view_count, password_hash')
       .eq('resource_type', 'document')
       .eq('resource_id', id)
       .order('created_at', { ascending: false }),
@@ -229,7 +229,8 @@ export async function loadDocumentDetail(
           createdAt: share.created_at,
         };
       }),
-      shareLinks: shares.slice(0, 5).map((share) => ({
+      // 링크 URL(토큰)은 만든 본인에게만 — 열람자가 남의 공개 링크를 복사하지 못하게(집계 숫자는 위에서 전체 기준)
+      shareLinks: shares.filter((share) => share.created_by === authUserId).slice(0, 5).map((share) => ({
         id: share.id,
         token: share.token,
         createdAt: share.created_at,

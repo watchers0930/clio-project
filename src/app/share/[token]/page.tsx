@@ -24,8 +24,8 @@ export default function SharePage({ params }: { params: Promise<{ token: string 
   const [pwLoading, setPwLoading] = useState(false);
 
   const fetchData = useCallback(async (pw?: string) => {
-    const url = pw ? `/api/share/${token}?password=${encodeURIComponent(pw)}` : `/api/share/${token}`;
-    const res = await fetch(url);
+    // 비밀번호는 URL 이 아니라 헤더로(접근 로그·기록에 남지 않게)
+    const res = await fetch(`/api/share/${token}`, pw ? { headers: { 'X-Share-Password': encodeURIComponent(pw) } } : undefined);
     const json = await res.json();
 
     if (!res.ok) {

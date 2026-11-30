@@ -4,19 +4,27 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { checkRowStoragePath } from '@/lib/storage/files-bucket';
 import { getAuthUserId } from '@/lib/auth-helper';
-import { createHash } from 'crypto';
 import { stripEmbeddedInputs } from '@/lib/documents/embedded-inputs';
 import { recordAuditEvent } from '@/lib/audit';
+import { consumeBudget } from '@/lib/http/rate-limit';
+import { ApiError } from '@/lib/http/api-error';
+import { verifyLinkPassword } from '@/lib/share/link-password';
 import { getExternalShareRight } from '@/lib/share/share-rights';
 import { isShareResourceId, isShareResourceType } from '@/lib/share/share-request';
 
-function hashPassword(password: string): string {
-  return createHash('sha256').update(password + 'clio-salt').digest('hex');
+// 비밀번호 시도 한도 — 링크별(키=링크 id, 072 consume_rate_limit 재사용). 정답 시도도 센다(먼저 세야 대입을 막음)
+const PASSWORD_ATTEMPTS = { limit: 10, windowSeconds: 900 };
+
+/** 비밀번호는 URL 이 아니라 헤더로(접근 로그·브라우저 기록에 남지 않게). 한글은 encodeURIComponent 로 온다 */
+function readPassword(request: NextRequest): string | null {
+  const raw = request.headers.get('x-share-password');
+  if (!raw) return null;
+  try { return decodeURIComponent(raw); } catch { return null; }
 }
 
 /**
  * GET /api/share/[token] — 공유 링크 내용 조회 (공개)
- * query: password? (비밀번호 보호 링크)
+ * header: X-Share-Password? (비밀번호 보호 링크, encodeURIComponent)
  */
 export async function GET(
   request: NextRequest,
@@ -24,8 +32,7 @@ export async function GET(
 ) {
   try {
     const { token } = await params;
-    const { searchParams } = new URL(request.url);
-    const password = searchParams.get('password');
+    const password = readPassword(request);
 
     const admin = createAdminSupabaseClient();
 
@@ -74,7 +81,18 @@ export async function GET(
       if (!password) {
         return NextResponse.json({ error: '비밀번호가 필요합니다.', needPassword: true }, { status: 401 });
       }
-      if (hashPassword(password) !== link.password_hash) {
+      try {
+        await consumeBudget(admin, link.id, 'share:password', PASSWORD_ATTEMPTS);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 429) {
+          return NextResponse.json(
+            { error: '비밀번호 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.' },
+            { status: 429, headers: err.extra.headers },
+          );
+        }
+        return NextResponse.json({ error: '잠시 후 다시 시도해 주세요.' }, { status: 503 });
+      }
+      if (!(await verifyLinkPassword(password, link.password_hash))) {
         return NextResponse.json({ error: '비밀번호가 올바르지 않습니다.', needPassword: true }, { status: 401 });
       }
     }
