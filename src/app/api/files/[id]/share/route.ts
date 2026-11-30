@@ -60,7 +60,9 @@ export async function GET(
       return NextResponse.json({ success: false, error: '공유 현황 조회 실패' }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, data: data ?? [] });
+    // 볼 수는 있어도 공유를 관리(추가·해제)할 수 있는지는 POST 와 같은 규칙 — 화면이 폼 대신 안내를 보이게
+    const canManage = (await shareAccess(supabase, fileId, authUserId)) === 'ok';
+    return NextResponse.json({ success: true, data: data ?? [], canManage });
   } catch {
     return NextResponse.json({ success: false, error: '공유 현황 조회 중 오류' }, { status: 500 });
   }

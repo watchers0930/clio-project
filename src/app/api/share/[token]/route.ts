@@ -7,6 +7,8 @@ import { getAuthUserId } from '@/lib/auth-helper';
 import { createHash } from 'crypto';
 import { stripEmbeddedInputs } from '@/lib/documents/embedded-inputs';
 import { recordAuditEvent } from '@/lib/audit';
+import { getExternalShareRight } from '@/lib/share/share-rights';
+import { isShareResourceId, isShareResourceType } from '@/lib/share/share-request';
 
 function hashPassword(password: string): string {
   return createHash('sha256').update(password + 'clio-salt').digest('hex');
@@ -41,6 +43,30 @@ export async function GET(
     // 만료 확인
     if (link.expires_at && new Date(link.expires_at) < new Date()) {
       return NextResponse.json({ error: '만료된 링크입니다.', expired: true }, { status: 410 });
+    }
+
+    // 만든 사람이 지금도 외부 공개 권한이 있는가 — 퇴사·비활성·관리자 해제·대상 삭제면 링크를 지운다.
+    // 일시 중지로 두면 권한이 돌아올 때 되살아나고, 그동안 소유자·관리자 목록에도 안 보여 끊을 수 없다.
+    // 조회 오류는 throw(500) — 확정 판정일 때만 지운다. 없는 링크와 구분하지 않는다(404).
+    const right = link.created_by && isShareResourceType(link.resource_type) && isShareResourceId(link.resource_id)
+      ? await getExternalShareRight(link.resource_type, link.resource_id, link.created_by)
+      : 'missing';
+    if (right !== 'ok') {
+      const { data: removed } = await admin.from('shared_links').delete().eq('id', link.id).select('id');
+      if (removed?.length) {
+        await recordAuditEvent(admin, {
+          userId: null,
+          action: 'share.link.auto_revoke',
+          targetType: link.resource_type,
+          targetId: link.resource_id,
+          // 복구·추적용(토큰은 비밀이라 남기지 않는다)
+          details: {
+            link_id: link.id, created_by: link.created_by, reason: right,
+            title: link.title, expires_at: link.expires_at, has_password: !!link.password_hash,
+          },
+        });
+      }
+      return NextResponse.json({ error: '존재하지 않는 링크입니다.' }, { status: 404 });
     }
 
     // 비밀번호 확인
