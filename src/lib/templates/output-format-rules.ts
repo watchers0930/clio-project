@@ -34,6 +34,9 @@ export function allowedDownloadFormats(facts: DownloadFormatFacts): DownloadForm
   if (facts.isLabelContent && stored) return [stored];
   // 2. 제안서(현행)
   if (isProposalTemplateName(facts.templateName)) return ['pdf'];
+  // 2-1. PDF 전용 양식 이름의 DB 템플릿(옛 재직증명서 등) — 생성 API(generate-document)와 같은 규칙.
+  //      빌트인 이름만 보면 DB 템플릿으로 만든 같은 양식 문서가 DOCX 로 받아졌다
+  if (isPdfOnlyTemplateName(facts.templateName)) return ['pdf'];
   if (facts.resolved.kind === 'builtin') {
     // 3. PDF 전용 빌트인
     if (isPdfOnlyTemplateName(facts.resolved.name)) return ['pdf'];

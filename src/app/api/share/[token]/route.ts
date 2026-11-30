@@ -6,6 +6,7 @@ import { checkRowStoragePath } from '@/lib/storage/files-bucket';
 import { getAuthUserId } from '@/lib/auth-helper';
 import { createHash } from 'crypto';
 import { stripEmbeddedInputs } from '@/lib/documents/embedded-inputs';
+import { recordAuditEvent } from '@/lib/audit';
 
 function hashPassword(password: string): string {
   return createHash('sha256').update(password + 'clio-salt').digest('hex');
@@ -129,13 +130,26 @@ export async function DELETE(
     if (!authUserId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
     const admin = createAdminSupabaseClient();
-    const { error } = await admin
+    if (!/^[0-9a-f]{32}$/.test(token)) return NextResponse.json({ error: '공유 링크를 찾을 수 없습니다.' }, { status: 404 });
+    const { data: deleted, error } = await admin
       .from('shared_links')
       .delete()
       .eq('token', token)
-      .eq('created_by', authUserId);
+      .eq('created_by', authUserId)
+      .select('id, resource_type, resource_id');
 
     if (error) return NextResponse.json({ error: '삭제에 실패했습니다.' }, { status: 500 });
+    // 지운 행이 없으면(남의 링크·이미 해제됨) 성공으로 보이지 않게 404
+    if (!deleted?.length) return NextResponse.json({ error: '공유 링크를 찾을 수 없습니다.' }, { status: 404 });
+
+    // 생성(share.link.create)과 짝 — 외부 공개 이력의 끝을 남긴다
+    await recordAuditEvent(admin, {
+      userId: authUserId,
+      action: 'share.link.revoke',
+      targetType: deleted[0].resource_type,
+      targetId: deleted[0].resource_id,
+      details: { link_id: deleted[0].id },
+    });
 
     return NextResponse.json({ success: true });
   } catch (err) {

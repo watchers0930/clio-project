@@ -40,3 +40,15 @@ test('스냅숏 라벨 문서는 부모 저장 파일, 입력값 있는 양식 �
   assert.equal(effectiveOutputFormat(null, '업무협약서(MOU)'), 'pdf', '서버 형식 미지정 기본값도 옛 MOU 는 PDF');
   assert.equal(effectiveOutputFormat('docx', '업무협약서(MOU)'), 'docx');
 });
+
+test('PDF 전용 양식 이름의 DB 템플릿 문서(옛 재직증명서)도 PDF 하나 — 생성 API 와 같은 규칙', async () => {
+  const resolved = resolveDocumentTemplate({ title: '재직증명서 (2026-11-13 생성)', template_id: '084f5ec3-c10a-4d40-97fe-2a3eba11965c', content: '# 재직증명서\n' + '본문 '.repeat(30) });
+  assert.equal(resolved.kind, 'custom');
+  const { facts } = buildDownloadFacts({ doc: { content: '# 재직증명서' }, resolved, templateName: '재직증명서', storageExt: null });
+  const formats = resolveDownloadFormats(facts, 'pdf', '재직증명서');
+  assert.deepEqual(formats.allowed, ['pdf']);
+  assert.equal(pickFormat(formats, 'docx'), 'pdf');
+  // 다른 이름의 DB 템플릿은 그대로
+  const other = buildDownloadFacts({ doc: { content: '# 보고서' }, resolved, templateName: '보고서', storageExt: null });
+  assert.ok(resolveDownloadFormats(other.facts, null, '보고서').allowed.includes('docx'));
+});

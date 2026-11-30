@@ -4,6 +4,8 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { getAuthUserId } from '@/lib/auth-helper';
 import { recordAuditEvent } from '@/lib/audit';
+import { canAccessDocument, canAccessFile, getUserRoleInfo } from '@/lib/permissions';
+import { isShareResourceId, isShareResourceType, parseShareCreate } from '@/lib/share/share-request';
 import { createHash, randomBytes } from 'crypto';
 
 function hashPassword(password: string): string {
@@ -14,22 +16,39 @@ function generateToken(): string {
   return randomBytes(16).toString('hex');
 }
 
+const LIST_LIMIT = 200;
+
 /**
  * GET /api/share — 내 공유 링크 목록
+ * query: resourceType·resourceId(둘 다 주면 그 대상 링크만) — 공유 창이 전체를 받아 거르지 않게 서버에서 거른다.
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const { searchParams } = new URL(request.url);
+    const resourceType = searchParams.get('resourceType');
+    const resourceId = searchParams.get('resourceId');
+    const filtered = resourceType !== null || resourceId !== null;
+    if (filtered && (!isShareResourceType(resourceType) || !isShareResourceId(resourceId))) {
+      return NextResponse.json({ error: '리소스 정보가 올바르지 않습니다.' }, { status: 400 });
+    }
+
     const supabase = await createServerSupabaseClient();
     if (!supabase) return NextResponse.json({ error: 'DB 미설정' }, { status: 503 });
     const authUserId = await getAuthUserId(supabase);
     if (!authUserId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
     const admin = createAdminSupabaseClient();
-    const { data: links } = await admin
+    let query = admin
       .from('shared_links')
       .select('id, token, resource_type, resource_id, title, expires_at, view_count, created_at, password_hash')
-      .eq('created_by', authUserId)
-      .order('created_at', { ascending: false });
+      .eq('created_by', authUserId);
+    if (filtered) query = query.eq('resource_type', resourceType!).eq('resource_id', resourceId!);
+    const { data: links, error } = await query.order('created_at', { ascending: false }).limit(LIST_LIMIT);
+    // 조회 실패를 빈 목록으로 보이면 유출 링크를 끊으러 온 사람이 '링크 없음'으로 오해한다
+    if (error) {
+      console.error('[share/GET]', error.message);
+      return NextResponse.json({ error: '목록 조회 중 오류가 발생했습니다.' }, { status: 500 });
+    }
 
     const result = (links ?? []).map((l) => ({
       id: l.id,
@@ -65,13 +84,19 @@ export async function POST(request: NextRequest) {
     const authUserId = await getAuthUserId(supabase);
     if (!authUserId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
-    const { resourceType, resourceId, title, expiresInDays, password } = await request.json();
-
-    if (!resourceType || !resourceId) {
-      return NextResponse.json({ error: '리소스 정보가 필요합니다.' }, { status: 400 });
-    }
+    const parsed = parseShareCreate(await request.json().catch(() => null));
+    if (typeof parsed === 'string') return NextResponse.json({ error: parsed }, { status: 400 });
+    const { resourceType, resourceId, title, expiresInDays, password } = parsed;
 
     const admin = createAdminSupabaseClient();
+    // 볼 수 있는 대상만 외부 공개 링크로 만들 수 있다 — 링크 조회는 서버 권한으로 본문·다운로드 URL 을 내주므로
+    // 여기서 막지 않으면 남의 문서·파일 id 만으로 내용을 꺼낼 수 있다. (DB 쓰기는 078 로 서버 전용)
+    const roleInfo = await getUserRoleInfo(supabase, authUserId);
+    const allowed = roleInfo && (resourceType === 'document'
+      ? await canAccessDocument(admin, authUserId, roleInfo.role, roleInfo.department_id, resourceId)
+      : await canAccessFile(admin, authUserId, roleInfo.role, roleInfo.department_id, resourceId));
+    if (!allowed) return NextResponse.json({ error: '공유할 권한이 없습니다.' }, { status: 403 });
+
     const token = generateToken();
     const expiresAt = expiresInDays
       ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString()

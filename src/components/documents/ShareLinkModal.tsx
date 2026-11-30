@@ -2,6 +2,8 @@
 
 import { csrfFetch } from '@/hooks/csrf-client';
 import { useEffect, useState } from 'react';
+import { useShareLinks } from '@/hooks/use-share-links';
+import { ShareLinkList } from '@/components/documents/share-link-list';
 import {
   ExternalShareSection,
   InternalShareSection,
@@ -46,6 +48,8 @@ export function ShareLinkModal({
   const [selectedChannelId, setSelectedChannelId] = useState('');
   const [reviewMessage, setReviewMessage] = useState('');
   const [sendingReviewRequest, setSendingReviewRequest] = useState(false);
+  // 이 문서로 만든 외부 공유 링크 목록·해제(유출된 링크를 끊을 수 있게)
+  const shareLinks = useShareLinks(resourceType, resourceId);
 
   useEffect(() => {
     setShareMode('external');
@@ -142,6 +146,7 @@ export function ShareLinkModal({
 
       if (data.success) {
         setResult(`${window.location.origin}${data.url}`);
+        void shareLinks.reload(); // 새 링크를 목록에 바로 반영
       } else {
         alert(data.error ?? '링크 생성 실패');
       }
@@ -357,6 +362,7 @@ export function ShareLinkModal({
             onSendReviewRequest={sendReviewRequest}
           />
         ) : (
+          <>
           <ExternalShareSection
             result={result}
             copied={copied}
@@ -372,6 +378,14 @@ export function ShareLinkModal({
               setPassword('');
             }}
           />
+          <ShareLinkList
+            links={shareLinks.links}
+            status={shareLinks.status}
+            revokingTokens={shareLinks.revokingTokens}
+            onRevoke={shareLinks.revoke}
+            onRetry={() => { void shareLinks.reload(); }}
+          />
+          </>
         )}
       </div>
     </div>
