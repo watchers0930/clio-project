@@ -144,7 +144,7 @@ interface InternalShareSectionProps {
   departments: ShareDepartment[];
   internalShares: InternalShareItem[];
   loadingInternalData: boolean;
-  /** 공유 관리 권한 없음(현황 조회 403) — 목록 대신 안내 */
+  /** 공유 관리 권한 없음(현황 조회 canManage=false 또는 403) — 폼 대신 안내 */
   denied: boolean;
   submittingInternalShare: boolean;
   removingShareId: string | null;

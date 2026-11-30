@@ -6,7 +6,7 @@ import type { InternalShareItem, ShareDepartment, ShareUser } from '@/components
 
 /**
  * 공유 창 '사용자/부서' 탭 — 내부 공유 대상 목록·현황 조회와 추가·해제.
- * 공유 현황 조회가 403(공유 관리 권한 없음)이면 빈 목록 대신 denied 로 알린다.
+ * 볼 수는 있어도 공유 관리 권한이 없으면(GET 의 canManage=false, 볼 수도 없으면 403) denied 로 알린다.
  * 채널(검토 요청)은 창이 따로 불러온다 — 여기 실패가 검토 요청 탭을 비우지 않게.
  */
 export function useInternalShare(resourceType: 'document' | 'file', resourceId: string) {
@@ -35,7 +35,7 @@ export function useInternalShare(resourceType: 'document' | 'file', resourceId: 
         const [usersRes, departmentsRes, sharesRes] = await Promise.all([fetch('/api/users'), fetch('/api/departments'), fetch(shareUrl)]);
         const [usersData, departmentsData, sharesData] = await Promise.all([usersRes.json(), departmentsRes.json(), sharesRes.json()]);
         if (cancelled) return;
-        setDenied(sharesRes.status === 403);
+        setDenied(sharesRes.status === 403 || sharesData?.canManage === false);
         setUsers(usersData.success ? usersData.data ?? [] : []);
         setDepartments(departmentsData.success ? departmentsData.data ?? [] : []);
         setInternalShares(sharesData.success ? sharesData.data ?? [] : []);

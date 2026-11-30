@@ -24,6 +24,11 @@ const LIST_LIMIT = 200;
  */
 export async function GET(request: NextRequest) {
   try {
+    const supabase = await createServerSupabaseClient();
+    if (!supabase) return NextResponse.json({ error: 'DB 미설정' }, { status: 503 });
+    const authUserId = await getAuthUserId(supabase);
+    if (!authUserId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
+
     const { searchParams } = new URL(request.url);
     const resourceType = searchParams.get('resourceType');
     const resourceId = searchParams.get('resourceId');
@@ -31,11 +36,6 @@ export async function GET(request: NextRequest) {
     if (filtered && (!isShareResourceType(resourceType) || !isShareResourceId(resourceId))) {
       return NextResponse.json({ error: '리소스 정보가 올바르지 않습니다.' }, { status: 400 });
     }
-
-    const supabase = await createServerSupabaseClient();
-    if (!supabase) return NextResponse.json({ error: 'DB 미설정' }, { status: 503 });
-    const authUserId = await getAuthUserId(supabase);
-    if (!authUserId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
     const admin = createAdminSupabaseClient();
     let query = admin
@@ -64,8 +64,11 @@ export async function GET(request: NextRequest) {
     }));
 
     // 대상을 지정하면 새 링크를 만들 수 있는지도 알려 준다(공유 창이 만들기 대신 안내를 보이게)
+    // 판정 실패가 목록(유출 링크 해제용)까지 막지 않게 — 실패면 null(화면은 만들기만 보류)
     const canCreate = filtered
-      ? (await getExternalShareRight(resourceType as 'document' | 'file', resourceId!, authUserId)) === 'ok'
+      ? await getExternalShareRight(resourceType as 'document' | 'file', resourceId!, authUserId)
+        .then((right) => right === 'ok')
+        .catch((err) => { console.error('[share/GET] canCreate', err); return null; })
       : undefined;
     return NextResponse.json({ links: result, canCreate });
   } catch (err) {
