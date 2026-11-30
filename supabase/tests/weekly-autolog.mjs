@@ -151,6 +151,33 @@ const prior = await one("select (date_trunc('week',now() at time zone 'Asia/Seou
 const copiedId = 'fedcba98-0000-4000-8000-000000000001';
 await db.query('insert into autolog_items(id,user_id,work_date,task_key,title,source) values($1,$2,$3,$4,$5,$6)', [copiedId,owner,prior.day,'copied','지난주 항목','mcp']);
 await db.query('delete from autolog_items where id=$1', [copiedId]);
+// R25: 본문 첫 줄에 옛 입력값 주석이 남은 문서라도, 본문 불변 반영(p_content null)의 새 행이 실제로 들어가야 한다(codex 재현 반례)
+{
+  const oldDoc = await one('select content,input_values from documents where id=$1',[did]);
+  const legacy = '<!--DOCUMENT_INPUTS:' + JSON.stringify(oldDoc.input_values) + '-->' + String.fromCharCode(10) + '사람 본문';
+  await db.query('update documents set content=$1 where id=$2',[legacy,did]);
+  const snap = (await db.query('select id,updated_at from autolog_items where user_id=$1 and work_date between $2::date and $2::date+6',[owner,dates.week])).rows.map(r=>({...r,sync_status:'applied'}));
+  const wanted = JSON.stringify([{date:'',content:'새 자동기록',progress:'',note:''}]);
+  assert.equal(await apply({ expectedRows: oldDoc.input_values.work_rows, expectedPeriod: oldDoc.input_values.report_period, expectedDate: oldDoc.input_values.report_date, rows: wanted, content: null, results: snap }), 'applied');
+  const after = await one('select content,input_values from documents where id=$1',[did]);
+  assert.equal(after.content, legacy, '본문 불변');
+  assert.equal(after.input_values.work_rows, wanted, "'반영됨'이면 행이 실제로 들어가 있어야 한다");
+  await db.query('update documents set content=$1,input_values=$2 where id=$3',[oldDoc.content,oldDoc.input_values,did]);
+}
+// R25 사후 확인 단독 검증: 저장된 work_rows 를 망가뜨리는 시험용 트리거가 있으면 '반영됨' 대신 예외, 항목 상태도 함께 롤백
+{
+  const doc0 = await one('select input_values from documents where id=$1',[did]);
+  const before = (await db.query('select id,sync_status,updated_at from autolog_items where user_id=$1 and work_date between $2::date and $2::date+6 order by id',[owner,dates.week])).rows;
+  await db.exec(`create function test_corrupt_rows() returns trigger language plpgsql as $f$ begin new.input_values := jsonb_set(new.input_values,'{work_rows}','"[]"'); return new; end $f$;
+    create trigger zz_test_corrupt before update on documents for each row execute function test_corrupt_rows();`);
+  const snap = before.map(r => ({ id: r.id, updated_at: r.updated_at, sync_status: 'applied' }));
+  const wanted = JSON.stringify([{date:'',content:'반영 시도',progress:'',note:''}]);
+  await assert.rejects(apply({ expectedRows: doc0.input_values.work_rows, expectedPeriod: doc0.input_values.report_period, expectedDate: doc0.input_values.report_date, rows: wanted, content: null, results: snap }), /autolog_apply_not_persisted/);
+  await db.exec('drop trigger zz_test_corrupt on documents; drop function test_corrupt_rows();');
+  const after = (await db.query('select id,sync_status,updated_at from autolog_items where user_id=$1 and work_date between $2::date and $2::date+6 order by id',[owner,dates.week])).rows;
+  assert.deepEqual(after, before, '항목 상태도 롤백');
+  assert.equal((await one('select input_values from documents where id=$1',[did])).input_values.work_rows, doc0.input_values.work_rows);
+}
 // R14: 본문(p_content) 을 넘기지 않으면(null — 사용자가 고른 대상 문서) 본문은 그대로
 const before = await one('select content,input_values from documents where id=$1',[did]);
 const keepRows = (await db.query('select id,updated_at,sync_status from autolog_items where user_id=$1 and work_date between $2::date and $2::date+6',[owner,dates.week])).rows.map(r=>({...r,sync_status:'applied'}));

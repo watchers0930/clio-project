@@ -9,7 +9,7 @@ import { useAutologSettings } from '@/hooks/use-autolog-settings';
 import { useAutologItems } from '@/hooks/use-autolog-items';
 import { useConfirmDialog } from '@/hooks/use-confirm-dialog';
 import { AUTOLOG_LIMITS } from '@/lib/autolog/client-contract';
-import type { AutologItemView } from '@/types/autolog';
+import type { AutologActionResult, AutologItemView } from '@/types/autolog';
 import { useKstToday } from '@/hooks/use-kst-today';
 import { AutologMissingNotice, AutologStatusBadge } from '@/components/autolog/autolog-status-badge';
 import { autologDeleteConfirm, autologRestoreConfirm, autologRestoreLabel } from '@/lib/autolog/item-view';
@@ -28,7 +28,13 @@ export function TodayAutologWidget() {
   const { items, status, busyKeys, add, remove, restore } = useAutologItems(today, today);
   const { confirmState, openConfirm, closeConfirm } = useConfirmDialog();
   const [draft, setDraft] = useState(EMPTY_DRAFT);
-  const report = useAutologResultToast();
+  const showResult = useAutologResultToast();
+  // 결과 안내 + 다른 탭·AI 쪽에서 기능이 꺼졌다면 설정을 다시 읽어 '켜기' 카드로 바꾼다(R23 — 추가·삭제·되돌리기 공통)
+  const report = (result: AutologActionResult) => {
+    showResult(result);
+    if (result.code === 'autolog_disabled') void settingsState.reload();
+    return !result.error;
+  };
 
   const { settings } = settingsState;
   // 설정 조회 실패면 숨김. 꺼진 사람은 항목 조회 결과와 무관하게 '켜기' 카드를 보인다
@@ -70,10 +76,7 @@ export function TodayAutologWidget() {
     const sent = draft;
     // 오래 열어 둔 화면이라도 제출 순간의 KST 날짜로 쓴다(바뀌었으면 목록도 새 날짜로 다시 읽힌다)
     const result = await add({ date: syncToday(), title: sent.title, progress: sent.progress });
-    report(result);
-    // 다른 탭·AI 쪽에서 꺼졌다면 설정을 다시 읽어 '켜기' 카드로 바꾼다(R23)
-    if (result.code === 'autolog_disabled') { void settingsState.reload(); return; }
-    if (result.error) return;
+    if (!report(result)) return;
     // 저장을 기다리는 동안 다음 작업을 적기 시작했다면 그 입력은 지우지 않는다
     setDraft((cur) => (cur.title === sent.title && cur.progress === sent.progress ? EMPTY_DRAFT : cur));
     // 첫 항목 저장 시 서버가 자동기록을 켠다 — 설정 상태를 맞춘다

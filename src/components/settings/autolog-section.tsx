@@ -72,7 +72,7 @@ export function AutologSection({ openConfirm, closeConfirm }: Props) {
               <div className="flex flex-col gap-4">
                 <Toggle
                   label="자동기록 사용"
-                  hint={settings.enabled === null ? '아직 사용 전입니다 — 첫 작업을 올리면 자동으로 켜집니다.' : '끄면 새 작업을 올릴 수 없고 알림·정리도 멈춥니다.'}
+                  hint={settings.enabled === null ? '아직 사용 전입니다 — 첫 작업을 올리거나 아래 알림 설정을 바꾸면 켜집니다.' : '끄면 새 작업을 올릴 수 없고 알림·정리도 멈춥니다.'}
                   checked={settings.enabled === true}
                   disabled={saving}
                   onChange={(v) => void update({ enabled: v })}

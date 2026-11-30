@@ -265,6 +265,8 @@ KST · 주 월~일 · 날짜 라벨 `MM/DD (요일)` · 보고기간 월~금(토
 | R21 | 화면 간격은 gap/padding 만, `label` 은 텍스트만 감싸고 레이아웃은 바깥 div(전역 `label{display:inline-block}`·`*{margin:0}`) | 화면 MED-2·3 |
 | R22 | 결과 안내 색: 반영됨·변화 없음 = 성공, 대기·실패 = 정보(파랑) | 화면 MED-4 |
 | R23 | 기능 꺼짐 403 에 `code:'autolog_disabled'` → 위젯이 설정을 다시 읽어 '켜기' 카드로 | 화면 L1 |
+| R25 | **R14 정정** — '본문 불변'은 `content` 를 SET 목록에서 **빼는 것**(같은 값을 다시 쓰는 것이 아님). 059 트리거 `documents_sync_input_values`(before update **of content**)가 SET 에 content 만 있어도 돌아 본문 첫 줄의 옛 `<!--DOCUMENT_INPUTS:-->` 주석으로 input_values 를 되돌린다. 더해 `apply_rows` 는 갱신 뒤 `work_rows` 가 실제로 들어갔는지 확인하고, 아니면 예외로 전체 롤백('반영됨' 거짓 보고 금지) | codex 반증(PGlite 재현: applied 인데 행 미반영) — HIGH, 설계 정정 후 진행 |
+| R26 | `autolog_expire_items` 는 대상 주를 (사용자, 주) 오름차순으로 잠근다 — 겹친 실행 교착 방지. 위젯은 추가·삭제·되돌리기 모두 `autolog_disabled` 면 설정 재조회. 사용 전 안내 = '첫 작업을 올리거나 알림 설정을 바꾸면 켜짐'(R20 과 일치). 테스트: R19·R20 서비스 테스트(`lib/autolog/services.test.ts`), R25 사후 확인 단독(시험용 훼손 트리거) — 모두 수정 제거 시 실패 확인 | codex 2차 MED·LOW |
 | R24 | 그 밖: 검색용 표 `[ ] ( )` 이스케이프, `forbidden` 문구, Windows PowerShell 연결 안내, 문장 속 버튼 크기, 순수 함수·타입은 lib/types 로(hooks·components 에서 분리), 대상 창 닫기 경합, 위젯 삭제 문구 | 백엔드 L8·화면 L5~L12 |
 | — | `completed`(사용자가 '완료' 표시) 문서는 결재 잠금이 아니므로 계속 반영 — 의도된 동작 | 백엔드 L5 판단 |
 | — | 비밀번호 변경·재설정 시 토큰 일괄 폐기, 폐기 실패 재시도 | 백엔드 L6 — 남은 위험(§20), 다음 단계 |

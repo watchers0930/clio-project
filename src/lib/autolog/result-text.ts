@@ -58,7 +58,7 @@ export function describeResult(data: unknown): { message: string | null; tone: '
   if ('status' in data) {
     const r = data as ItemResult;
     const unsettled = (r.sync && !SETTLED.has(r.sync.state))
-      || (r.item && ['user_edited', 'missing_in_doc', 'pending'].includes(r.item.sync_status) && r.status !== 'deleted');
+      || (r.item && ['user_edited', 'missing_in_doc', 'pending', 'dismissed'].includes(r.item.sync_status) && r.status !== 'deleted');
     return { message: summarizeItemResult(r), tone: unsettled ? 'info' : 'success' };
   }
   if ('state' in data) {

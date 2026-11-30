@@ -117,10 +117,24 @@ begin
     or (p_report_date is not null and d.input_values->>'report_date' is distinct from p_report_date) then
     update autolog_weeks set changed_at=clock_timestamp() where user_id=p_user and week_start=p_week_start;
   end if;
-  update documents set input_values=coalesce(input_values,'{}')||jsonb_build_object('work_rows',p_rows)
-    ||case when p_period is null then '{}'::jsonb else jsonb_build_object('report_period',p_period) end
-    ||case when p_report_date is null then '{}'::jsonb else jsonb_build_object('report_date',p_report_date) end,
-    content=case when p_content is null then content else p_content end where id=p_document; -- R14: 사용자가 고른 대상 문서는 본문 불변(null)
+  -- R14: 사용자가 고른 대상 문서(p_content null)는 본문을 건드리지 않는다 — content 를 SET 목록에서 아예 뺀다.
+  -- 같은 값이라도 content 를 SET 하면 059 트리거(before update of content)가 돌아, 본문 첫 줄의 옛 입력값 주석으로
+  -- input_values 를 되돌려 새 행이 사라진다(codex 재현, 설계 §21.1 R25)
+  if p_content is null then
+    update documents set input_values=coalesce(input_values,'{}')||jsonb_build_object('work_rows',p_rows)
+      ||case when p_period is null then '{}'::jsonb else jsonb_build_object('report_period',p_period) end
+      ||case when p_report_date is null then '{}'::jsonb else jsonb_build_object('report_date',p_report_date) end
+      where id=p_document;
+  else
+    update documents set input_values=coalesce(input_values,'{}')||jsonb_build_object('work_rows',p_rows)
+      ||case when p_period is null then '{}'::jsonb else jsonb_build_object('report_period',p_period) end
+      ||case when p_report_date is null then '{}'::jsonb else jsonb_build_object('report_date',p_report_date) end,
+      content=p_content where id=p_document;
+  end if;
+  -- 사후 확인: 트리거 등으로 넣으려던 행이 실제로 들어가지 않았다면 '반영됨'으로 거짓 보고하지 않고 전체를 되돌린다
+  if (select input_values->>'work_rows' from documents where id=p_document) is distinct from p_rows then
+    raise exception 'autolog_apply_not_persisted';
+  end if;
   for r in select * from jsonb_to_recordset(p_item_results) as x(id uuid,sync_status text) loop
     if r.sync_status='deleting' then delete from autolog_items where id=r.id and user_id=p_user;
     else update autolog_items set sync_status=r.sync_status,pending_reason=null where id=r.id and user_id=p_user; end if;
@@ -233,7 +247,8 @@ returns integer language plpgsql security definer set search_path=public as $$
 declare w record; n integer := 0; c integer;
 begin
   for w in select distinct i.user_id,(i.work_date-(extract(isodow from i.work_date)::integer-1))::date as ws
-    from autolog_items i where i.user_id=any(p_users) and i.work_date<p_before and i.sync_status in ('pending','deleting') loop
+    from autolog_items i where i.user_id=any(p_users) and i.work_date<p_before and i.sync_status in ('pending','deleting')
+    order by 1,2 loop -- 잠금 획득 순서 고정(사용자·주 오름차순) — 겹친 실행끼리 교착하지 않게
     perform pg_advisory_xact_lock(hashtextextended('autolog:'||w.user_id||w.ws,0));
     delete from autolog_items where user_id=w.user_id and work_date between w.ws and w.ws+6 and work_date<p_before and sync_status='deleting';
     get diagnostics c = row_count; n := n + c;

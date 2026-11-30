@@ -111,5 +111,6 @@ test('화면 결과 색(설계 §21.1 R22) — 반영됨·변화 없음은 성�
   assert.equal(describeResult({ status: 'created', item: item({ sync_status: 'applied' }), sync: { state: 'applied', document_id: 'd' } }).tone, 'success');
   assert.equal(describeResult({ status: 'created', item: item(), sync: { state: 'conflict', document_id: null } }).tone, 'info');
   assert.equal(describeResult({ status: 'updated', item: item({ sync_status: 'user_edited' }), sync: { state: 'applied', document_id: 'd' } }).tone, 'info');
+  assert.equal(describeResult({ status: 'unchanged', item: item({ sync_status: 'dismissed' }), sync: null }).tone, 'info', '마감 항목은 성공 색이 아님(codex 반례)');
   assert.deepEqual(describeResult(null), { message: null, tone: 'success' });
 });
