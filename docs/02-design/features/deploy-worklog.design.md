@@ -30,7 +30,7 @@
 | F18 | 알림 함수는 행동자 본인 제외, `actor_id` null 허용, 기존 호출 11곳 | `create-notification.ts:33-35`, `037:18` |
 | F19 | 요청 한도 `consumeBudget` 재사용 가능(초과 문구는 'AI 요청 한도'로 고정 → 감싸야 함) | `rate-limit.ts:9,14` |
 | F20 | 검색용 임베딩 `scheduleDocumentEmbedding` 은 사용자 `ai:all`(120/시간)·`ai:embedding` 을 씀 | `embed-document.ts:49-65`, `rate-limit-config.ts:1` |
-| F21 | 진입 비밀번호 재확인 `requireAccountUnlock`, 공휴일 `attendanceHolidays`, 휴가 `leave_requests` | `lib/http/account-unlock.ts:75`, `lib/attendance/attendance-service.ts:51`, `045` |
+| F21 | ~~진입 비밀번호 재확인 `requireAccountUnlock`~~ → **정정(12-01 갭분석 G1)**: 이 함수는 진입 비밀번호를 설정한 사용자만 막고 미설정이면 그냥 통과(`account-unlock.ts:89`) — 대부분 직원에게 재확인이 없음. 로그인 비밀번호 재확인 `verifyCurrentPassword`(쿠키 영향 없는 일회용 클라이언트, 본인 비밀번호 변경에서 사용 중, `lib/auth/password-change.ts:9`)로 교체. 공휴일 `leave_calendar`(운영 존재 확인), 휴가 `leave_requests` | `account-unlock.ts:75-91`, `password-change.ts:9-22`, 045 |
 | F22 | Claude Code `claude mcp add` 기본 범위 **local**(그 폴더만), `--scope user` 필요 / `!` 로 실행한 명령은 대화 기록에 남음 | 로컬 `--help` |
 | F23 | 클리오 Supabase OAuth Server(BETA) 메뉴 있음·꺼짐 | 대시보드 화면(변경 안 함) |
 
@@ -82,7 +82,7 @@
 **D7 MCP 구현 — `mcp-handler` 2.4.0 채택(0단계 시험 통과, 2026-12-01)** — 설치: `mcp-handler@2.4.0`·`@modelcontextprotocol/server@2.4.0`·`zod@4.3.6` 버전 고정(`package.json` 반영 완료). 시험 결과(✅): 가드 먼저→`handler(req)` 위임 구조에서 토큰 없음 401·초기화→도구 목록→도구 호출 왕복·한글 인자·입력 길이 초과 시 라이브러리 자체 검증(`isError`)·응답 `text/event-stream`, 설치 상태 `tsc`·`next build` 종료 코드 0·CSRF 게이트 미보호 0.
 사용법: `createMcpHandler((server) => server.registerTool(name, { title, description, inputSchema: z.object({...}) }, handler), { serverInfo })`. 라우트는 **직접 정의한 `export async function POST(req)`** 첫 문장에서 `withPersonalToken` 호출 후 `handler(req)` 위임(F16 — `export { handler as POST }` 금지), GET·DELETE 는 405. 도구 콜백에서 사용자 id 는 가드 결과를 클로저로 넘김(요청마다 핸들러 생성 또는 요청 컨텍스트 사용 — 구현 시 요청 간 사용자 섞임이 없는 방식만 허용).
 
-**D8 인증** — 1차 개인 토큰(대장), 2차 OAuth(웹 3명). 토큰 발급은 **진입 비밀번호 재확인**(F21) + 만료 기본 90일·최대 365일(무기한 없음) + 발급 알림·감사(리뷰 M9).
+**D8 인증** — 1차 개인 토큰(대장), 2차 OAuth(웹 3명). 토큰 발급은 **로그인 비밀번호 재확인**(`verifyCurrentPassword`, F21 정정) + 틀린 시도 한도(사람당 15분 5회, `consumeBudget` `pat:verify`) + 만료 기본 90일·최대 365일(무기한 없음) + 발급 알림·감사(리뷰 M9). 탈락: 진입 비밀번호(미설정 직원은 무확인 — G1) / 확인 없이 알림만(설계 의도 미달).
 
 ---
 
@@ -108,7 +108,12 @@ pk(user_id, week_start) · document_id → documents on delete set null · docum
 - document_id null + document_created_at 있음 = 사용자가 삭제 → 재생성 안 함(`week_dismissed`)
 - 보고기간·작성일은 문서 값이 `*_written` 과 같을 때만 다시 씀(사람 수정 보존)
 
+### 3.4.1 구현 반영 칼럼(12-01 갭분석 G2 — 설계 갱신)
+`autolog_weeks.automatic_document_id`(자동 문서 id — '자동 문서 따로 만들기'를 반복해도 같은 자동 문서 재사용), `changed_at`(문서 행이 실제로 바뀐 시각 — 매일 정리 때 임베딩 대상 판단)
+
 ### 3.5 RPC (security definer, `search_path=public`, service_role 만, 071 형식 소유자 점검)
+구현은 설계의 두 함수에 더해, 앱 코드의 '세고 → 넣기' 경합을 없애려고 아래 함수를 DB 잠금 안으로 옮겼다(전부 같은 사람·주 advisory lock):
+`autolog_save_item`(설정 자동 켜기·상한·upsert·unchanged 판정) · `autolog_set_target`(반영 대상 바꾸기·자동 문서 재사용) · `autolog_mutate_item`(삭제 표시·되돌리기) · `autolog_defer_items`(대기 사유 기록, 승인 마감은 **pending·deleting 만** dismissed) · `autolog_list_weeks`(설정 화면 주 목록·후보 문서) · `autolog_pending_weeks`·`autolog_reminder_candidates`(정리·알림 대상 일괄 조회, N+1 방지) · `autolog_existing_markers`(다른 주 표시의 항목 존재 확인 — 조회 실패를 '삭제됨'으로 오판하지 않음) · `autolog_create_token`(활성 5개 상한·만료 범위)
 **`autolog_ensure_week_document(p_user, p_week_start, p_title, p_content, p_input_values jsonb, p_created_at)` → (document_id, state)**
 - `pg_advisory_xact_lock(hashtextextended('autolog:'||p_user||p_week_start, 0))`
 - existing / dismissed / `manual_report`(그 주 KST 범위에 사용자가 만든 다른 주간업무 루트 문서가 있으면 — 076 의 `document_builtin_template_name` SQL 판정 재사용) / created
@@ -118,8 +123,8 @@ pk(user_id, week_start) · document_id → documents on delete set null · docum
 - missing / forbidden(작성자≠p_user) / locked(상태 또는 결재 요청 pending·approved) / approved / new_version(D5) / conflict(`work_rows`·`report_period`·`report_date` 중 하나라도 `is distinct from` 기대값, 리뷰 L3) / too_long(`char_length(p_rows) > 50000`, F14)
 - applied: `input_values = coalesce(input_values,'{}') || {work_rows, (null 아니면) report_period, report_date}`, content 갱신, **같은 트랜잭션에서 `p_item_results`(항목 id → 새 상태)로 `autolog_items` 상태 갱신 + weeks.rows_hash·*_written 갱신**(리뷰 L11 — 동시 반영 시 낡은 상태로 덮지 않음)
 
-### 3.6 PGlite 하네스 `scripts/check-weekly-autolog-sql.mjs`
-- **052·054·059·062·063·076 함수·트리거를 마이그레이션 원문에서 추출해 적용**(076 하네스의 추출 방식), documents 는 운영 칼럼 목록으로 재현(F11, 리뷰 M10)
+### 3.6 PGlite 하네스 `supabase/tests/weekly-autolog.mjs` (저장소 기존 하네스 위치·외부 pglite 방식과 같음)
+- **운영 documents 트리거 7개를 원문에서 추출해 그대로 적용**: 047 `trg_leave_document_lock` · 052 · 054 · 059 · 063 `documents_link_guard` · 069 `trg_admin_only_locked_document_delete` · 076 (✅ 12-01 운영 `pg_trigger` 조회 — 062 `documents_version_parent_guard` 는 운영에 없으므로 제외), documents 는 **운영 칼럼 16개**(✅ 12-01 `information_schema.columns` 조회: id·title·content·template_id·source_file_ids·instructions·status·created_by·created_at·storage_path·parent_id·version_number·origin_document_id·origin_context·output_format·input_values)로 재현(F11, 리뷰 M10)
 - 단언: 세션 권한 42501 · active_user_required · 멱등 · id 생략 생성 · status/created_by/output_format 강제 · 동시 ensure 2건→1개 · manual_report 판정 · 삭제 후 dismissed · created_at 미래 금지 · apply 각 결과 · 키 없음 conflict · 50,000자 초과 too_long · 항목 상태 원자 갱신 · `__template_name` 보존 · 소유자 비우회 시 중단 — 단언마다 변이 시험
 
 ## 4. 인증
@@ -128,7 +133,7 @@ pk(user_id, week_start) · document_id → documents on delete set null · docum
 - `withPersonalToken(request, scope)` → Bearer 형식 → 해시 조회(폐기·만료 제외) → admin 으로 `users.is_active`(비활성 403) → scope → `last_used_at` 5분 단위 갱신 → `{error, userId, tokenId, admin}`
 - 401 응답(리뷰 M7): 상태 401 + `WWW-Authenticate: Bearer error="invalid_token"` + JSON-RPC 오류 본문 "토큰이 없거나 만료·폐기되었습니다 — 클리오 설정에서 다시 발급"
 - CSRF 게이트: `GUARD_MODULES.withPersonalToken = "@/lib/http/token-guard"` + **허용 라우트 목록 `POST /api/mcp` 만**(그 밖에서 쓰면 빌드 실패, 리뷰 L3)
-- 발급: `withMutation` + `requireAccountUnlock`(F21) + 만료 30·90(기본)·365일 + 활성 5개 상한 + 본인 알림·감사 `pat.create`
+- 발급: `withMutation` + 본문 `password`(로그인 비밀번호) → `consumeBudget(pat:verify, 5회/15분)` → `verifyCurrentPassword(이메일, 비밀번호)`(틀림 401·확인 불가 503) + 만료 30·90(기본)·365일 + 활성 5개 상한(RPC `autolog_create_token`) + 본인 알림·감사 `pat.create`. 비밀번호는 저장·로그 금지
 - 폐기: 설정 / 비활성화 — `syncAuthBanOrRevert` 안에서 **`isActive=false` 이고 차단 성공한 경우에만** `revokeUserTokens`(활성화·되돌림 경로 제외, 리뷰 L1) / 사용자 삭제 cascade / 감사 `pat.revoke`
 ### 4.2 2차 OAuth — §17
 
@@ -181,7 +186,8 @@ KST · 주 월~일 · 날짜 라벨 `MM/DD (요일)` · 보고기간 월~금(토
 | `app/(app)/settings/page.tsx` | 캐스트에 `'autolog'` | 기존 탭 불변 | 화면 |
 | `app/(app)/dashboard/page.tsx`(276) | 위젯 배치(+3) | 독립 조회·실패 시 숨김 | 화면 |
 | `vercel.json` | cron 2줄 | 기존 3개 유지 | Cron Jobs |
-| `package.json` | MCP 라이브러리·`@modelcontextprotocol/sdk`·`zod`(D7 결과) | 새 라우트에서만 import | 빌드 |
+| `hooks/csrf-client.ts` | `ApiResult` 에 선택 칼럼 `code`(서버 ApiError 의 code — 토큰 발급 '비밀번호 틀림' 구분) | 선택 칼럼 추가만, 기존 호출부는 읽지 않음 | tsc·기존 화면 |
+| `package.json` | `mcp-handler@2.4.0`·`@modelcontextprotocol/server@2.4.0`·`zod@4.3.6`(D7, 버전 고정) | 새 라우트에서만 import | 빌드 |
 | documents(데이터) | 추적 테이블의 자기 문서만 생성·행 갱신, 사람 문서 불변(D3) | RPC 가 작성자·상태 강제 | PGlite·운영 |
 **수정하지 않음**: 문서 PATCH·편집기·코멘트 반영·결재 흐름·다운로드 렌더·주간업무 화면·`users/route.ts`·`work_logs`·`rate-limit-config.ts`·기존 업무일지 양식.
 
@@ -228,3 +234,19 @@ KST · 주 월~일 · 날짜 라벨 `MM/DD (요일)` · 보고기간 월~금(토
 - MCP 라이브러리 Next 16 동작 미확인(0단계)
 - 웹 3명은 2차 전까지 대시보드만
 - 부수 발견(범위 밖): `deploy.sh` 의 bmicns·nexio·nurse·nsfarm 경로 불일치(⚠️ 미검증)
+
+## 21. 구현 검증 후 보강 규칙 (2026-12-01, 갭분석·교차검수·크로미 직접 검증)
+| # | 규칙 | 이유(근거) |
+|---|---|---|
+| R1 | 토큰 발급 = 로그인 비밀번호 재확인(D8·§4.1) | G1 — 진입 비밀번호는 미설정 직원 무확인 |
+| R2 | 비활성화 시 토큰 폐기 실패는 로그만 남기고 비활성화 결과는 성공 유지 | L1 — 폐기 예외가 사용자 수정 API 500 으로 번짐. 1차 방어는 가드의 매 요청 활성 확인 |
+| R3 | 승인 마감은 `pending`·`deleting` 항목만 `dismissed` | G4 — 이미 반영된 항목이 '마감'으로 오표시 |
+| R4 | '문서에서 빠진 행' 알림은 상태가 **새로** `missing_in_doc` 로 바뀐 항목이 있을 때만 | G3 — 매일 반복 알림 |
+| R5 | 작업키: 대시보드는 `d-` + 제목 정규화, 정규화 결과가 비면 `d-` + 제목 sha256 앞 8자 / MCP 는 `d-` 로 시작하는 키 거부(대시보드 항목 덮어쓰기 방지) | G6 |
+| R6 | MCP 응답 = 항목별 한국어 요약(만듦·갱신·변화 없음 + 반영됨·결재 대기·직접 고친 행·문서에서 빠짐) + 구조 데이터 | G7 |
+| R7 | `client` = 요청 `User-Agent` 의 첫 제품 토큰(40자, 없으면 'mcp') | G8 — 어떤 AI 도구에서 올렸는지 구분 |
+| R8 | 목록 조회 한도 `autolog:read` 600/시간/사람(MCP·대시보드 공통) | L4 |
+| R9 | 토큰 모듈(`lib/tokens/*`, `lib/http/token-guard.ts`)은 `lib/autolog/*` 를 import 하지 않음(공용 → 기능 의존 금지) | L8 |
+| R10 | 화면 계약 타입은 `types/autolog.ts` 한 곳, 응답 정규화 함수는 `lib/autolog/client-contract.ts`(hooks 폴더에는 hook 만) | 프론트 #8, 5대 원칙 5 |
+| R11 | 화면 문구는 서버 결과 상태로 안내(반영됨·대기·요청함 구분), 비밀번호 입력은 라벨·오류 연결 | 프론트 #6·#7 |
+| R12 | 4주 지난 `pending`·`deleting` 마감은 정리 작업만 수행(사용자 쓰기 창은 −13일까지라 경합 없음) — 의도된 동작으로 유지 | L2 판단 |

@@ -83,6 +83,29 @@ test("route 경로 변환", () => {
   assert.equal(routeFromPath("src/app/(app)/x/route.tsx"), "/(app)/x");
 });
 
+const tokenRoute = `import { withPersonalToken as tokenGuard } from '@/lib/http/token-guard';
+export async function POST(request) {
+  const access = await tokenGuard(request);
+  if (access.error) return access.error;
+  return ok();
+}`;
+test("개인 토큰 가드는 POST /api/mcp 에서 결과 확인 시 보호", () => {
+  assert.equal(scanRouteSource(tokenRoute, verified, "src/app/api/mcp/route.ts")[0].status, "protected");
+  const unchecked = tokenRoute.replace("if (access.error) return access.error;", "");
+  assert.equal(scanRouteSource(unchecked, verified, "src/app/api/mcp/route.ts")[0].status, "unprotected");
+  const fake = tokenRoute.replace("@/lib/http/token-guard", "@/lib/http/fake");
+  assert.equal(scanRouteSource(fake, verified, "src/app/api/mcp/route.ts")[0].status, "unprotected");
+});
+test("개인 토큰 가드는 허용 경로·메서드 밖 또는 경로 불명일 때 미보호", () => {
+  for (const file of ["src/app/api/memos/route.ts", "src/app/api/mcp/other/route.ts", undefined]) {
+    assert.equal(scanRouteSource(tokenRoute, verified, file)[0].status, "unprotected");
+  }
+  for (const method of ["PUT", "PATCH", "DELETE"]) {
+    assert.equal(scanRouteSource(tokenRoute.replace("function POST", `function ${method}`), verified, "src/app/api/mcp/route.ts")[0].status, "unprotected");
+  }
+  assert.equal(verifyDelegate("POST", tokenRoute, "src/app/api/mcp/route.ts"), false);
+});
+
 test("출처만 보는 가드(withSameOrigin)는 로그아웃 라우트에서만 보호로 인정", () => {
   const src = `import { withSameOrigin } from '@/lib/http/mutation-guard';\nexport async function POST(request) {\n  const origin = await withSameOrigin(request);\n  if (origin.error) return origin.error;\n  return ok();\n}`;
   const at = (file) => scanRouteSource(src, verified, file).map((r) => `${r.method}:${r.status}`).join(",");

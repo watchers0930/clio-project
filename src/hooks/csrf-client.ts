@@ -15,6 +15,8 @@ export interface ApiResult<T> {
   status: number;
   data?: T;
   error?: string;
+  /** 서버 오류 코드(있을 때만) */
+  code?: string;
 }
 
 type MutationMethod = 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -76,12 +78,15 @@ async function parse<T>(res: Response): Promise<ApiResult<T>> {
     success?: boolean;
     data?: T;
     error?: string;
+    code?: unknown;
   };
   return {
     ok: res.ok && json?.success !== false,
     status: res.status,
     data: json?.data,
     error: json?.error,
+    // 서버 ApiError 의 code(예: wrong_password) — 문구 비교 없이 오류 종류를 가리도록(선택 칼럼, 기존 호출부 영향 없음)
+    code: typeof json?.code === 'string' ? json.code : undefined,
   };
 }
 

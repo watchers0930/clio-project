@@ -8,11 +8,14 @@ export type NotificationType =
   | 'comment_reflected'
   | 'approval_requested'
   | 'approval_approved'
-  | 'approval_rejected';
+  | 'approval_rejected'
+  | 'autolog_pending'
+  | 'autolog_reminder'
+  | 'autolog_token';
 
 interface CreateNotificationsParams {
   recipientIds: string[];
-  actorId: string;
+  actorId: string | null;
   type: NotificationType;
   title: string;
   body?: string | null;

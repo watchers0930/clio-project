@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { DashboardBottomSection, DashboardMidSection } from '@/components/dashboard/dashboard-sections';
 import { ProcessFlowSection } from '@/components/dashboard/ProcessFlowSection';
+import { TodayAutologWidget } from '@/components/dashboard/today-autolog-widget';
 import { getCalendarDays, getEventTypeColor, WEEKDAY_LABELS } from '@/lib/schedule-utils';
 import { DAILY_QUOTES } from '@/lib/constants/ui';
 import type { CalendarEvent } from '@/lib/supabase/types';
@@ -205,6 +206,9 @@ export default function DashboardPage() {
           </div>
         </div>
       </section>
+
+      {/* 오늘 한 일 — 주간업무 자동기록(독립 조회, 실패 시 숨김) */}
+      <TodayAutologWidget />
 
       {/* ═══════════════════════════════════════
           CLIO 활용 흐름 — 프로세스 카드

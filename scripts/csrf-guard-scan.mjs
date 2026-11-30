@@ -18,11 +18,13 @@ export const GUARD_MODULES = {
   withMutation: "@/lib/http/mutation-guard",
   withMutationOrInternal: "@/lib/http/mutation-guard", // 내부 비밀값이 맞으면 통과, 아니면 withMutation
   withSameOrigin: "@/lib/http/mutation-guard", // 출처만 확인 — 로그아웃 전용(토큰 만료여도 동작해야 함)
+  withPersonalToken: "@/lib/http/token-guard",
   feeMutationGate: "@/lib/maintenance-fees/route-guard",
   bulkTransferMutationGate: "@/lib/bulk-transfer/route-guard",
 };
 // 출처만 보는 가드는 토큰 확인이 없으므로 여기 적힌 '메서드 라우트'에서만 인정(다른 곳에서 토큰 확인을 빼는 우회로 차단)
 export const SAME_ORIGIN_ONLY_ROUTES = new Set(["POST /api/auth/logout"]);
+export const PERSONAL_TOKEN_ROUTES = new Set(["POST /api/mcp"]);
 // 위임: 결과를 그대로 반환하면 되는 함수(내부에서 가드를 거침) → 모듈
 export const DELEGATE_MODULES = {
   handleAttendance: "@/lib/http/attendance-handler", // 두 번째 인자가 true 일 때만 withMutation
@@ -135,6 +137,7 @@ function analyzeFunction(fn, imports, delegates, routeKey) {
         const name = calleeName(call, imports, GUARD_MODULES);
         if (name && isReqArg(call, req)) {
           if (name === "withSameOrigin" && !SAME_ORIGIN_ONLY_ROUTES.has(routeKey)) return "unprotected";
+          if (name === "withPersonalToken" && !PERSONAL_TOKEN_ROUTES.has(routeKey)) return "unprotected";
           const next = statements[i + 1];
           const cond = next && ts.isIfStatement(next) ? unwrapParens(next.expression) : null;
           const checksError =

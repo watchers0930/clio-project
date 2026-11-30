@@ -2,6 +2,7 @@
 // users 를 참조하는 결재·근태 테이블이 ON DELETE CASCADE 라, 영구 삭제하면 결재 증적·근태 기록이 함께 사라진다.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { countLockedDocumentReferences } from '@/lib/documents/locked-references';
+import { revokeUserTokens } from '@/lib/tokens/personal-tokens';
 
 /** Auth 차단 기간 — 사실상 영구(재활성화 시 'none'으로 해제). */
 const BAN_FOREVER = '876000h';
@@ -21,7 +22,14 @@ export async function syncAuthBan(admin: SupabaseClient, userId: string, isActiv
  */
 export async function syncAuthBanOrRevert(admin: SupabaseClient, userId: string, isActive: boolean): Promise<boolean> {
   const banError = await syncAuthBan(admin, userId, isActive);
-  if (!banError) return true;
+  if (!banError) {
+    // 비활성화 성공 시 개인 토큰 폐기 — 실패해도 비활성화 결과는 유지(가드가 매 요청 is_active 를 확인하는 1차 방어, 설계 §21 R2)
+    if (!isActive) {
+      try { await revokeUserTokens(admin, userId); }
+      catch (e) { console.error('[user-activation] token revoke:', e instanceof Error ? e.message : 'unknown'); }
+    }
+    return true;
+  }
   console.error('[user-activation] auth ban sync:', banError);
   const { error } = await admin.from('users').update({ is_active: !isActive }).eq('id', userId);
   if (error) console.error('[user-activation] is_active revert:', error.message);

@@ -12,6 +12,14 @@
     {
       "path": "/api/cron/purge-rate-limits",
       "schedule": "30 18 * * *"
+    },
+    {
+      "path": "/api/cron/autolog-daily",
+      "schedule": "10 15 * * *"
+    },
+    {
+      "path": "/api/cron/autolog-reminder",
+      "schedule": "0 8 * * 1-5"
     }
   ]
 }
