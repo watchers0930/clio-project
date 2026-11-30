@@ -179,7 +179,9 @@ export function buildTemplateRenderData(params: {
 
   for (const field of templateBundle.fields) {
     const hasInputValue = Object.prototype.hasOwnProperty.call(documentInputs ?? {}, field.key);
-    const fallbackValue = field.defaultValue || field.placeholder || '';
+    // 입력 안내문(placeholder)은 값이 아니다 — 미입력 칸은 기본값만 쓰고 비워 둔다.
+    // (안내문이 값으로 들어가면 연락처 하이픈 등 파생값이 예시 번호로 인쇄되고, DOCX 는 '예: ...'가 그대로 찍혔다)
+    const fallbackValue = field.defaultValue || '';
     const fieldValue = hasInputValue
       ? (documentInputs?.[field.key] ?? '')
       : (replacements[field.key] || fallbackValue);
