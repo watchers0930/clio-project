@@ -56,6 +56,8 @@ export interface TemplateFieldDefinition {
   showWhen?: { field: string; equals?: string; notEquals?: string };
   /** 입력란 실시간 포맷: currency(천단위 콤마+한글 미리보기), phone(하이픈) */
   format?: 'currency' | 'phone' | 'integer';
+  /** 입력 화면 섹션 이름(같은 이름끼리 묶어 제목과 함께 표시). 없으면 '문서 기본 정보' 한 덩어리 */
+  group?: string;
 }
 
 export interface TemplateSectionDefinition {

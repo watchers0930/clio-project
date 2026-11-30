@@ -4,24 +4,30 @@ import { formatSalaryAmount, formatPhoneNumber } from '@/lib/templates/standard-
 export const SHARE_TRANSFER_TEMPLATE_NAME = '주식양수도계약서';
 export const SHARE_TRANSFER_TEMPLATE_DESCRIPTION = '비상장 주식 유상 양도 계약서 + 별지 주식 명의개서 요청서';
 
-// 숫자 칸 placeholder에 숫자 예시를 넣지 않는다 — 미입력 시 placeholder가 값으로 들어가
-// 파생값(수량·총액 표시)이 예시 숫자로 계산되는 것을 막기 위해서다.
+const GROUP_DOC = '문서 정보';
+const GROUP_TRANSFEROR = '양도인 (주식을 넘기는 분)';
+const GROUP_TRANSFEREE = '양수인 (주식을 받는 분)';
+const GROUP_SHARES = '양도 주식과 대금';
+const GROUP_REQUEST = '명의개서 요청서';
+
+// 숫자 칸 placeholder에는 숫자 예시를 넣지 않는다(안내문이 파생값으로 계산되는 것을 이중으로 막음).
+// group 순서 = 입력 화면 섹션 순서
 export const SHARE_TRANSFER_FIELDS: TemplateFieldDefinition[] = [
-  { key: 'report_title', label: '문서 제목', type: 'text', required: true, defaultValue: '주식양수도계약서' },
-  { key: 'transferor_name', label: '양도인 성명 또는 상호', type: 'text', required: true, placeholder: '예: 홍길동' },
-  { key: 'transferor_address', label: '양도인 주소', type: 'textarea', placeholder: '예: 서울특별시 ...' },
-  { key: 'transferor_representative', label: '양도인 대표자(법인인 경우)', type: 'text' },
-  { key: 'transferee_name', label: '양수인 성명 또는 상호', type: 'text', required: true, placeholder: '예: 김철수' },
-  { key: 'transferee_address', label: '양수인 주소', type: 'textarea', placeholder: '예: 서울특별시 ...' },
-  { key: 'transferee_representative', label: '양수인 대표자(법인인 경우)', type: 'text' },
-  { key: 'transferee_contact', label: '양수인 연락처', type: 'text', format: 'phone', placeholder: '숫자만 입력' },
-  { key: 'company_name', label: '발행회사(등기상 상호)', type: 'text', required: true, placeholder: '예: 주식회사 OOO' },
-  { key: 'share_class', label: '주식의 종류', type: 'select', required: true, options: ['보통주', '우선주'], defaultValue: '보통주' },
-  { key: 'share_quantity', label: '주식 수량(주)', type: 'text', required: true, format: 'integer', placeholder: '숫자만 입력' },
-  { key: 'price_per_share', label: '1주당 매매대금', type: 'text', required: true, format: 'currency', placeholder: '숫자만 입력' },
-  { key: 'closing_date', label: '거래종결 예정일(양도일)', type: 'date', required: true },
-  { key: 'contract_date', label: '계약 체결일', type: 'date', required: true, defaultValue: '{{report_date}}' },
-  { key: 'request_date', label: '명의개서 요청일(비워 두면 빈칸)', type: 'date' },
+  { key: 'report_title', label: '문서 제목', type: 'text', required: true, defaultValue: '주식양수도계약서', group: GROUP_DOC },
+  { key: 'contract_date', label: '계약 체결일', type: 'date', required: true, defaultValue: '{{report_date}}', group: GROUP_DOC },
+  { key: 'transferor_name', label: '양도인 성명 또는 상호', type: 'text', required: true, placeholder: '예: 홍길동', group: GROUP_TRANSFEROR },
+  { key: 'transferor_representative', label: '양도인 대표자(법인인 경우)', type: 'text', group: GROUP_TRANSFEROR },
+  { key: 'transferor_address', label: '양도인 주소', type: 'textarea', placeholder: '예: 서울특별시 ...', group: GROUP_TRANSFEROR },
+  { key: 'transferee_name', label: '양수인 성명 또는 상호', type: 'text', required: true, placeholder: '예: 김철수', group: GROUP_TRANSFEREE },
+  { key: 'transferee_representative', label: '양수인 대표자(법인인 경우)', type: 'text', group: GROUP_TRANSFEREE },
+  { key: 'transferee_address', label: '양수인 주소', type: 'textarea', placeholder: '예: 서울특별시 ...', group: GROUP_TRANSFEREE },
+  { key: 'transferee_contact', label: '양수인 연락처', type: 'text', format: 'phone', placeholder: '숫자만 입력', group: GROUP_TRANSFEREE },
+  { key: 'company_name', label: '발행회사(등기상 상호)', type: 'text', required: true, placeholder: '예: 주식회사 OOO', group: GROUP_SHARES },
+  { key: 'share_class', label: '주식의 종류', type: 'select', required: true, options: ['보통주', '우선주'], defaultValue: '보통주', group: GROUP_SHARES },
+  { key: 'share_quantity', label: '주식 수량(주)', type: 'text', required: true, format: 'integer', placeholder: '숫자만 입력', group: GROUP_SHARES },
+  { key: 'price_per_share', label: '1주당 매매대금', type: 'text', required: true, format: 'currency', placeholder: '숫자만 입력', group: GROUP_SHARES },
+  { key: 'closing_date', label: '거래종결 예정일(양도일)', type: 'date', required: true, group: GROUP_SHARES },
+  { key: 'request_date', label: '명의개서 요청일(비워 두면 빈칸)', type: 'date', group: GROUP_REQUEST },
 ];
 
 export const SHARE_TRANSFER_OUTLINE = [

@@ -7,6 +7,7 @@ import { EmploymentCertAutofill, type SelfProfile } from '@/components/documents
 import { WeeklyWorkRowsEditor } from '@/components/documents/WeeklyWorkRowsEditor';
 import { MeetingContentInput } from '@/components/documents/MeetingContentInput';
 import { TemplateFieldInput } from '@/components/documents/TemplateFieldInput';
+import { TemplateFieldSections } from '@/components/documents/template-field-sections';
 import { NDA_CLAUSE_TEXT } from '@/lib/templates/standard-labor-contract';
 
 /**
@@ -84,6 +85,16 @@ export function DocumentInputFields({
     if (field.showWhen.notEquals !== undefined) return depValue !== field.showWhen.notEquals;
     return true;
   });
+  const hasFieldGroups = manualFields.some((field) => field.group);
+  const renderManualField = (field: TemplateFieldDefinition) => (
+    <TemplateFieldInput
+      key={field.key}
+      field={field}
+      value={documentInputs[field.key] ?? ''}
+      onChange={onSetDocumentInputs}
+      extracted={extractedFieldKeys?.has(field.key)}
+    />
+  );
 
   const nextWeekPlanField = templateFields.find((f) => f.key === 'next_week_plan');
 
@@ -131,9 +142,12 @@ export function DocumentInputFields({
       )}
 
       <div>
-        <p className="text-sm font-medium text-foreground" style={{ marginBottom: 8 }}>
-          {manualLabel ?? '문서 기본 정보'}
-        </p>
+        {/* 섹션(group)이 있는 양식은 섹션 제목이 이 제목을 대신한다 */}
+        {!hasFieldGroups && (
+          <p className="text-sm font-medium text-foreground" style={{ marginBottom: 8 }}>
+            {manualLabel ?? '문서 기본 정보'}
+          </p>
+        )}
 
         {isEmploymentCert && (
           <div style={{ marginBottom: 12 }}>
@@ -157,17 +171,11 @@ export function DocumentInputFields({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {manualFields.map((field) => (
-            <TemplateFieldInput
-              key={field.key}
-              field={field}
-              value={documentInputs[field.key] ?? ''}
-              onChange={onSetDocumentInputs}
-              extracted={extractedFieldKeys?.has(field.key)}
-            />
-          ))}
-        </div>
+        {hasFieldGroups ? (
+          <TemplateFieldSections fields={manualFields} renderField={renderManualField} />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{manualFields.map(renderManualField)}</div>
+        )}
 
         {isWeeklyReport && (
           <div style={{ marginTop: 12 }}>

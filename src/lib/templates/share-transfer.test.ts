@@ -83,3 +83,14 @@ test("PDF 전용 양식 — 재직증명서·주식양수도계약서는 화면 
   assert.deepEqual(getAllowedOutputFormats(null, false, "html-template", "주식양수도계약서"), ["pdf"]);
   assert.deepEqual(getAllowedOutputFormats(null, false, "html-template", "표준근로계약서"), ["docx", "pdf"]);
 });
+
+test("입력 화면 섹션 — 문서 정보·양도인·양수인·주식과 대금·요청서 순서로 묶이고, group 없는 양식은 한 덩어리", async () => {
+  const { groupTemplateFields } = await import("@/components/documents/template-field-sections");
+  const { SHARE_TRANSFER_FIELDS } = await import("./share-transfer");
+  const groups = groupTemplateFields(SHARE_TRANSFER_FIELDS);
+  assert.deepEqual(groups.map((g) => g.name), ["문서 정보", "양도인 (주식을 넘기는 분)", "양수인 (주식을 받는 분)", "양도 주식과 대금", "명의개서 요청서"]);
+  assert.ok(groups[1].fields.every((f) => f.key.startsWith("transferor_")));
+  assert.ok(groups[2].fields.every((f) => f.key.startsWith("transferee_")));
+  const labor = resolveBuiltinTemplateBundleByName("표준근로계약서")!;
+  assert.deepEqual(groupTemplateFields(labor.bundle.fields).map((g) => g.name), [""]);
+});
