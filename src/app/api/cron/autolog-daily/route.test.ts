@@ -43,7 +43,8 @@ test('daily cron rejects unauthorized calls and returns HTTP 500 with partial fa
       assert.equal(body.data.synced, broken ? 0 : 2);
       assert.equal(body.data.partial, false);
     }
-    assert.equal(logs.mock.calls.length, 2);
+    // dbCheck 의 원인 코드 로그([autolog-db])는 별도 — 매일 정리 실패 로그만 센다
+    assert.equal(logs.mock.calls.filter(c => String(c.arguments[0]).startsWith('[autolog-daily]')).length, 2);
     delete process.env.CRON_SECRET;
     assert.equal((await GET(request('Bearer test-cron-secret'))).status, 401);
   } finally {

@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: userRow } = await (admin as any)
     .from('users')
-    .select('name, position, department_id, departments(name)')
+    .select('name, position, department_id, departments!users_department_id_fkey(name)')
     .eq('id', userId)
     .single() as { data: { name: string; position: string; departments: { name: string } | null } | null };
 

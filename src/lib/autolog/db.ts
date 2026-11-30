@@ -13,5 +13,8 @@ export function dbCheck(error: { code?: string; message?: string } | null) {
   if (error.code === 'P0002') throw new ApiError('항목을 찾을 수 없습니다.', 404);
   if (error.code === '42501') throw new ApiError('요청 권한이 없습니다.', 403);
   if (error.code === '22023') throw new ApiError('입력값 또는 반영 대상 문서를 확인해 주세요.');
+  // 매핑 안 된 오류는 원인 코드를 남긴다 — 일반 문구만으로는 운영에서 원인을 못 찾는다(12-01 PostgREST 300 조인 모호)
+  // message 는 JSON 아닌 응답이면 본문 전체가 들어오므로 첫 줄 200자만 남긴다(codex 검토 MED)
+  console.error('[autolog-db] unmapped', { code: error.code, message: error.message?.split('\n')[0].slice(0, 200) });
   throw new ApiError('자동기록 처리에 실패했습니다. 다시 시도해 주세요.', 503);
 }
