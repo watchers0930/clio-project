@@ -32,7 +32,7 @@ export function AutologTargetModal({ week, busy, onClose, onSubmit }: Props) {
 
   return (
     <Modal open onClose={onClose} size="md" title="반영 대상 바꾸기" description={`${dateLabel(week.weekStart)} 주 자동 기록을 어느 문서에 반영할지 고릅니다.`}>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2.5">
         {candidates.map((c) => (
           <label key={c.id} style={ROW_LABEL} className="cursor-pointer rounded-xl border border-border px-4 py-3 hover:bg-surface-secondary">
             <div className="flex items-center gap-3">
@@ -51,7 +51,7 @@ export function AutologTargetModal({ week, busy, onClose, onSubmit }: Props) {
         </label>
         {candidates.length === 0 && <p className="text-[12px] text-foreground-tertiary">이번 주에 반영 대상으로 고를 수 있는 다른 주간업무가 없습니다.</p>}
       </div>
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-2.5">
         <Button variant="secondary" size="sm" onClick={onClose}>취소</Button>
         <Button size="sm" loading={busy} onClick={() => onSubmit(selected === SEPARATE ? null : selected)}>바꾸기</Button>
       </div>

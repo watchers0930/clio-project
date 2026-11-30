@@ -115,7 +115,7 @@ export function TodayAutologWidget() {
               const restoreLabel = autologRestoreLabel(it);
               const busy = busyKeys.has(`item:${it.id}`);
               return (
-                <li key={it.id} className="flex items-center gap-2 py-2">
+                <li key={it.id} className="flex items-center gap-2.5 py-2">
                   <span className="flex min-w-0 flex-1 items-baseline gap-2 text-[13px] text-foreground">
                     <span className="truncate">{it.title}</span>
                     {it.progress && <span className="shrink-0 text-[12px] text-foreground-secondary">{it.progress}</span>}
@@ -134,7 +134,7 @@ export function TodayAutologWidget() {
             })}
           </ul>
         )}
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <form className="flex flex-wrap gap-2.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           <input value={draft.title} onChange={(e) => { const title = e.target.value; setDraft((d) => ({ ...d, title })); }} maxLength={AUTOLOG_LIMITS.title} placeholder="오늘 한 일 (결과 중심 한 줄)" aria-label="오늘 한 일" className={`${inputClass} min-w-[200px] flex-1`} />
           <input value={draft.progress} onChange={(e) => { const progress = e.target.value; setDraft((d) => ({ ...d, progress })); }} maxLength={AUTOLOG_LIMITS.progress} placeholder="완료 / 진행 60%" aria-label="진행률" className={`${inputClass} w-[130px]`} />
           <Button type="submit" size="sm" loading={adding} disabled={!draft.title.trim()}>추가</Button>

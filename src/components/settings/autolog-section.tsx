@@ -2,11 +2,10 @@
 
 import { useId } from 'react';
 import { NotebookPen } from 'lucide-react';
-import { Spinner } from '@/components/ui';
+import { Spinner, Switch } from '@/components/ui';
 import { useToast } from '@/components/ui/toast';
 import { useAutologSettings } from '@/hooks/use-autolog-settings';
 import type { ConfirmOptions } from '@/hooks/use-confirm-dialog';
-import { cn } from '@/lib/utils';
 import { ApiTokenPanel } from '@/components/settings/api-token-panel';
 import { AutologConnectGuide } from '@/components/settings/autolog-connect-guide';
 import { AutologItemsPanel } from '@/components/settings/autolog-items-panel';
@@ -26,17 +25,7 @@ function Toggle({ label, hint, checked, disabled, onChange }: { label: string; h
         <span id={id} className="text-[13px] font-medium text-foreground">{label}</span>
         <span className="text-[12px] text-foreground-tertiary">{hint}</span>
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={id}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={cn('relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors disabled:opacity-50', checked ? 'bg-primary' : 'bg-border')}
-      >
-        <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-[22px]' : 'translate-x-0.5')} />
-      </button>
+      <Switch checked={checked} disabled={disabled} labelledBy={id} onChange={onChange} />
     </div>
   );
 }

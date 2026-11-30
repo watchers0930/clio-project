@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { Power } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
+import { Switch } from '@/components/ui/switch';
 import { getElectronAttendance } from '@/hooks/use-attendance-heartbeat';
 
 function normalize(
@@ -106,26 +107,7 @@ export function DesktopAutoLaunchSetting() {
         {loading ? (
           <Spinner size="sm" />
         ) : (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={enabled}
-            aria-labelledby={labelId}
-            aria-describedby={error ? errorId : undefined}
-            disabled={saving || !supported}
-            onClick={toggle}
-            className={
-              'relative h-6 w-11 flex-shrink-0 rounded-full transition-colors disabled:opacity-50 cursor-pointer ' +
-              (enabled ? 'bg-primary' : 'bg-border')
-            }
-          >
-            <span
-              className={
-                'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ' +
-                (enabled ? 'translate-x-[22px]' : 'translate-x-0.5')
-              }
-            />
-          </button>
+          <Switch checked={enabled} disabled={saving || !supported} labelledBy={labelId} describedBy={error ? errorId : undefined} onChange={() => toggle()} />
         )}
       </CardContent>
     </Card>

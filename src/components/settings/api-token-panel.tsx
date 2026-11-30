@@ -57,7 +57,7 @@ export function ApiTokenPanel({ openConfirm, closeConfirm }: Props) {
         <span className="text-[12px] text-foreground-tertiary">활성 {activeCount}/{AUTOLOG_LIMITS.activeTokens}</span>
       </div>
 
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim() && !atLimit) setPasswordOpen(true); }}>
+      <form className="flex flex-wrap items-end gap-2.5" onSubmit={(e) => { e.preventDefault(); if (name.trim() && !atLimit) setPasswordOpen(true); }}>
         <div className="flex min-w-[180px] flex-1 flex-col">
           <label htmlFor="api-token-name" className="text-[12px] text-foreground-secondary">이름</label>
           <input

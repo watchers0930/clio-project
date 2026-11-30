@@ -88,14 +88,14 @@ export function AutologItemsPanel({ openConfirm, closeConfirm }: Props) {
         const weekBusy = busyKeys.has(`week:${ws}`);
         return (
           <section key={ws} className="rounded-xl border border-border">
-            <header className="flex flex-wrap items-center gap-2 border-b border-border bg-surface-secondary px-4 py-2.5">
+            <header className="flex flex-wrap items-center gap-2.5 border-b border-border bg-surface-secondary px-4 py-2.5">
               <span className="text-[13px] font-semibold text-foreground">{dateLabel(ws)} 주</span>
               {info?.documentId && (
                 <Link href={`/documents/${info.documentId}`} className="truncate text-[12px] text-primary hover:underline">
                   {info.documentTitle ?? '반영 문서 열기'}
                 </Link>
               )}
-              <div className="flex flex-1 justify-end gap-1.5">
+              <div className="flex flex-1 justify-end gap-2.5">
                 {info && (
                   <Button variant="secondary" size="sm" disabled={weekBusy} onClick={() => setTargetWeek(info)}>반영 대상 바꾸기</Button>
                 )}
@@ -117,7 +117,7 @@ export function AutologItemsPanel({ openConfirm, closeConfirm }: Props) {
                       {it.content && <span className="text-[12px] text-foreground-secondary">{it.content}</span>}
                     </div>
                     <AutologStatusBadge item={it} />
-                    <div className="flex gap-1.5">
+                    <div className="flex gap-2.5">
                       {restoreLabel && (
                         <Button variant="outlinePrimary" size="sm" loading={busy} onClick={() => requestRestore(it)}>{restoreLabel}</Button>
                       )}
