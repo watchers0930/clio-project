@@ -6,11 +6,8 @@ import { getAuthUserId } from '@/lib/auth-helper';
 import { recordAuditEvent } from '@/lib/audit';
 import { getExternalShareRight } from '@/lib/share/share-rights';
 import { isShareResourceId, isShareResourceType, parseShareCreate } from '@/lib/share/share-request';
-import { createHash, randomBytes } from 'crypto';
-
-function hashPassword(password: string): string {
-  return createHash('sha256').update(password + 'clio-salt').digest('hex');
-}
+import { randomBytes } from 'crypto';
+import { hashLinkPassword } from '@/lib/share/link-password';
 
 function generateToken(): string {
   return randomBytes(16).toString('hex');
@@ -108,7 +105,7 @@ export async function POST(request: NextRequest) {
     const expiresAt = expiresInDays
       ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString()
       : null;
-    const passwordHash = password ? hashPassword(password) : null;
+    const passwordHash = password ? await hashLinkPassword(password) : null;
 
     const { data: link, error } = await admin.from('shared_links').insert({
       token,

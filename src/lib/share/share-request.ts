@@ -13,7 +13,8 @@ export interface ShareCreateInput {
 
 const MAX_EXPIRES_DAYS = 365;
 const MAX_TITLE = 200;
-const MAX_PASSWORD = 100;
+const MIN_PASSWORD = 6;
+const MAX_PASSWORD_BYTES = 72; // bcrypt 는 72바이트 뒤를 버린다 — 그 이상은 강도가 늘지 않으므로 거부
 
 export function isShareResourceType(v: unknown): v is ShareResourceType {
   return v === 'document' || v === 'file';
@@ -42,8 +43,10 @@ export function parseShareCreate(body: unknown): ShareCreateInput | string {
     days = expiresInDays;
   }
 
-  if (password != null && password !== '' && (typeof password !== 'string' || password.length > MAX_PASSWORD)) {
-    return '비밀번호가 올바르지 않습니다.';
+  if (password != null && password !== '') {
+    if (typeof password !== 'string') return '비밀번호가 올바르지 않습니다.';
+    if (password.length < MIN_PASSWORD) return `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`;
+    if (Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES) return '비밀번호가 너무 깁니다(영문 72자·한글 24자 이내).';
   }
 
   return {

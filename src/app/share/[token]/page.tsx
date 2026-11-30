@@ -24,12 +24,15 @@ export default function SharePage({ params }: { params: Promise<{ token: string 
   const [pwLoading, setPwLoading] = useState(false);
 
   const fetchData = useCallback(async (pw?: string) => {
-    const url = pw ? `/api/share/${token}?password=${encodeURIComponent(pw)}` : `/api/share/${token}`;
-    const res = await fetch(url);
+    // 비밀번호는 URL 이 아니라 헤더로(접근 로그·기록에 남지 않게)
+    const res = await fetch(`/api/share/${token}`, pw ? { headers: { 'X-Share-Password': encodeURIComponent(pw) } } : undefined);
     const json = await res.json();
+    // 이전 오류(429 등)가 남아 정답 뒤에도 오류 화면이 뜨지 않게 매 요청마다 비운다
+    setError(null);
 
     if (!res.ok) {
-      if (json.needPassword) { setNeedPassword(true); setLoading(false); return; }
+      // 틀린 비밀번호는 폼 아래 문구로(첫 진입의 '비밀번호 필요'는 문구 없이 폼만)
+      if (json.needPassword) { setNeedPassword(true); setError(pw ? json.error ?? null : null); setLoading(false); return; }
       setError(json.error ?? '알 수 없는 오류가 발생했습니다.');
       setLoading(false);
       return;
