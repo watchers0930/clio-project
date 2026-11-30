@@ -79,7 +79,8 @@
 
 **D6 주 경계·생성 시각** (리뷰 M11) — 자동 문서 `created_at = least(now(), 그 주 첫 항목 날짜 09:00 KST)`(미래 시각 금지). 지난주 항목으로 지난주 문서를 처음 만드는 경우 D3 의 '직접 쓴 문서' 검사를 반드시 거침. 제목 `주간업무 (YYYY-MM-DD)` 날짜 = created_at 날짜.
 
-**D7 MCP 구현** — 0단계 시험 후 선택: `mcp-handler`(+`@modelcontextprotocol/sdk`·`zod` 명시 설치, 리뷰 L9) → 공식 SDK Streamable HTTP → 직접 JSON-RPC. 어떤 경우든 라우트는 **직접 정의한 `export async function POST`** 첫 문장에서 가드 호출 후 핸들러 위임(F16 — `export { handler as POST }` 금지), GET·DELETE 는 405. ⚠️ Next 16 실동작 미확인.
+**D7 MCP 구현 — `mcp-handler` 2.4.0 채택(0단계 시험 통과, 2026-12-01)** — 설치: `mcp-handler@2.4.0`·`@modelcontextprotocol/server@2.4.0`·`zod@4.3.6` 버전 고정(`package.json` 반영 완료). 시험 결과(✅): 가드 먼저→`handler(req)` 위임 구조에서 토큰 없음 401·초기화→도구 목록→도구 호출 왕복·한글 인자·입력 길이 초과 시 라이브러리 자체 검증(`isError`)·응답 `text/event-stream`, 설치 상태 `tsc`·`next build` 종료 코드 0·CSRF 게이트 미보호 0.
+사용법: `createMcpHandler((server) => server.registerTool(name, { title, description, inputSchema: z.object({...}) }, handler), { serverInfo })`. 라우트는 **직접 정의한 `export async function POST(req)`** 첫 문장에서 `withPersonalToken` 호출 후 `handler(req)` 위임(F16 — `export { handler as POST }` 금지), GET·DELETE 는 405. 도구 콜백에서 사용자 id 는 가드 결과를 클로저로 넘김(요청마다 핸들러 생성 또는 요청 컨텍스트 사용 — 구현 시 요청 간 사용자 섞임이 없는 방식만 허용).
 
 **D8 인증** — 1차 개인 토큰(대장), 2차 OAuth(웹 3명). 토큰 발급은 **진입 비밀번호 재확인**(F21) + 만료 기본 90일·최대 365일(무기한 없음) + 발급 알림·감사(리뷰 M9).
 
