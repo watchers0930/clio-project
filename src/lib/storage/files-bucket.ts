@@ -5,6 +5,7 @@
 // DB 행(files/documents.storage_path, users.signature_path)에서 온 경로는 사용자가 위조할 수 있으므로,
 // service role 로 읽기·삭제·서명URL 발급 전에 반드시 isAllowedStoragePath 로 종류별 접두사를 확인한다.
 import { uuid } from '@/lib/attendance/date';
+import { storageExtOf } from '@/lib/documents/download-format';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
 export const FILES_BUCKET = 'files';
@@ -66,4 +67,12 @@ export function checkRowStoragePath(
   if (isAllowedStoragePath(path, kind, opts)) return true;
   if (path) console.warn(`[${where}] 허용되지 않은 저장 경로 — 없는 파일로 처리 (id: ${rowId ?? '알 수 없음'})`);
   return false;
+}
+
+/**
+ * 문서 저장 파일 확장자 — 허용된 생성 경로일 때만(위조 경로는 저장 파일 없음으로 본다).
+ * 다운로드 서버와 문서 목록 API 가 같은 검사를 쓴다(목록이 검사 없이 확장자를 내려 서버 허용 목록과 갈리던 문제).
+ */
+export function safeStorageExt(storagePath: string | null | undefined): string | null {
+  return isAllowedStoragePath(storagePath, 'document') ? storageExtOf(storagePath) : null;
 }

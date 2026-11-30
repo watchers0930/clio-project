@@ -2,39 +2,27 @@
 
 import { useMemo, useState } from 'react';
 import type { DocumentItem } from '@/components/documents/page-types';
-import { readDocumentInputs } from '@/lib/documents/embedded-inputs';
 import type { DownloadFormat } from '@/lib/documents/download-format';
+import { buildDownloadFacts, pickFormat, resolveDownloadFormats } from '@/lib/documents/download-facts';
 import { resolveDocumentTemplate } from '@/lib/templates/resolve-document-template';
-import { allowedDownloadFormats, defaultDownloadFormat, type DownloadFormatFacts } from '@/lib/templates/output-format-rules';
 
 type DownloadTarget = Pick<DocumentItem, 'title' | 'template' | 'templateId' | 'content' | 'outputFormat' | 'storageExt'>;
 
-// output_format이 비어 있는 옛 MOU 문서는 PDF로 받던 동작 유지
-const LEGACY_PDF_TEMPLATE = '업무협약서(MOU)';
-
-function downloadFactsOf(doc: DownloadTarget): DownloadFormatFacts {
+/** 문서 하나의 허용 포맷과 기본 포맷 — 판단 재료는 서버와 같은 공용 함수(lib/documents/download-facts)로 만든다. */
+export function resolveDocumentDownloadFormats(doc: DownloadTarget): { allowed: DownloadFormat[]; fallback: DownloadFormat } {
   const content = doc.content ?? '';
-  const { body, hasInputs } = readDocumentInputs({ content });
-  return {
+  const { facts } = buildDownloadFacts({
+    doc: { content },
     resolved: resolveDocumentTemplate({ title: doc.title, template_id: doc.templateId ?? null, content }),
     templateName: doc.template || null,
     storageExt: doc.storageExt ?? null,
-    // 서버 판정(download-source)과 같은 기준: 입력값 없는 '[…]' 라벨 본문
-    isLabelContent: !hasInputs && body.startsWith('[') && body.length < 200,
-  };
-}
-
-/** 문서 하나의 허용 포맷과 기본 포맷(서버 output-format-rules와 같은 규칙). */
-export function resolveDocumentDownloadFormats(doc: DownloadTarget): { allowed: DownloadFormat[]; fallback: DownloadFormat } {
-  const facts = downloadFactsOf(doc);
-  const outputFormat = doc.outputFormat ?? (doc.template === LEGACY_PDF_TEMPLATE ? 'pdf' : null);
-  return { allowed: allowedDownloadFormats(facts), fallback: defaultDownloadFormat(facts, outputFormat) };
+  });
+  return resolveDownloadFormats(facts, doc.outputFormat ?? null, doc.template || null);
 }
 
 /** 요청 포맷이 허용 목록에 있으면 그것, 아니면 문서 기본 포맷. */
 export function pickDownloadFormat(doc: DownloadTarget, requested?: string | null): DownloadFormat {
-  const { allowed, fallback } = resolveDocumentDownloadFormats(doc);
-  return requested && (allowed as string[]).includes(requested) ? (requested as DownloadFormat) : fallback;
+  return pickFormat(resolveDocumentDownloadFormats(doc), requested);
 }
 
 const NO_FORMATS: readonly string[] = [];

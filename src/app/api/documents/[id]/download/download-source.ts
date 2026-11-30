@@ -1,13 +1,13 @@
+import { buildDownloadFacts, isLabelDocument } from '@/lib/documents/download-facts';
 // 문서 다운로드 라우트 전용 — 문서 조회·접근 판정, 서명/직인·템플릿 컨텍스트 준비
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
-import { checkRowStoragePath } from '@/lib/storage/files-bucket';
+import { checkRowStoragePath, safeStorageExt } from '@/lib/storage/files-bucket';
 import { canViewAllWeeklyReports } from '@/lib/permissions';
 import { isCompanyIssuedTemplateName, isPartySignedTemplateName, loadCompanySealBuffer } from '@/lib/settings/company-seal';
 import { parseTemplateBundle, type TemplateBundle } from '@/lib/templates/template-schema';
 import { resolveBuiltinTemplateBundle } from '@/lib/templates/builtin';
 import { resolveDocumentTemplate, type ResolvedDocumentTemplate } from '@/lib/templates/resolve-document-template';
 import type { DownloadFormatFacts } from '@/lib/templates/output-format-rules';
-import { storageExtOf } from '@/lib/documents/download-format';
 import { renderProposalDocumentHtml } from '@/lib/templates/proposal-render';
 import { isProposalTemplateName } from '@/lib/templates/proposal';
 import { loadCompanyLogoContext } from '@/lib/settings/company-logo';
@@ -97,9 +97,8 @@ export async function loadDownloadDocument(
 
   // storage_path가 없는 스냅샷 문서: 부모(루트) 문서의 storage_path로 대체
   if (!doc.storage_path && doc.parent_id) {
-    const content = doc.content ?? '';
-    // 입력값이 있는 양식 문서는 라벨 문서가 아니다(본문 주석이 있던 때와 같은 판정 유지)
-    const isLabel = content.startsWith('[') && content.length < 200 && !readDocumentInputs(doc).hasInputs;
+    // 입력값이 있는 양식 문서는 라벨 문서가 아니다 — 화면·다운로드 판단과 같은 공용 판정
+    const isLabel = isLabelDocument(doc); // 화면·다운로드 판단과 같은 공용 판정
     if (isLabel) {
       const adminFallback = createAdminSupabaseClient();
       const { data: parentDoc } = await adminFallback
@@ -207,11 +206,11 @@ export function downloadFactsOf(doc: DownloadDoc, context: Pick<DownloadContext,
   facts: DownloadFormatFacts;
   rerenderable: boolean;
 } {
-  const { body, hasInputs } = readDocumentInputs(doc);
-  const isLabelContent = !hasInputs && body.startsWith('[') && body.length < 200;
-  const storageExt = checkRowStoragePath(doc.storage_path, 'document', 'download/plan', doc.id) ? storageExtOf(doc.storage_path) : null;
-  return {
-    facts: { resolved: context.resolved, templateName: context.storedTemplateName || null, storageExt, isLabelContent },
-    rerenderable: !isLabelContent && body.length > 50,
-  };
+  // 화면(뷰어·목록)과 같은 공용 함수 — 저장 확장자는 목록 API 와 같은 경로 검사(safeStorageExt)
+  return buildDownloadFacts({
+    doc,
+    resolved: context.resolved,
+    templateName: context.storedTemplateName || null,
+    storageExt: safeStorageExt(doc.storage_path),
+  });
 }

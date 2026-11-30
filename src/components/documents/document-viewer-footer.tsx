@@ -86,10 +86,15 @@ export function DocumentViewerFooter({
             {saving ? '저장 중...' : '초안 저장'}
           </button>
         )}
-        <select value={downloadFormat} onChange={(e) => onChangeDownloadFormat(e.target.value)} className="px-3 py-2.5 rounded-xl border border-border text-sm text-foreground-secondary bg-white">
-          {availableDownloadFormats.map((format) => <option key={format} value={format}>{format.toUpperCase()}</option>)}
-        </select>
-        <select value={selectedFont} onChange={(e) => onChangeSelectedFont(e.target.value)} className="px-3 py-2.5 rounded-xl border border-border text-sm text-foreground-secondary bg-white max-w-[120px]">
+        {/* 허용 포맷이 하나뿐(PDF 전용 양식 등)이면 고를 것이 없으니 드롭다운 대신 글자로 */}
+        {availableDownloadFormats.length > 1 ? (
+          <select aria-label="다운로드 형식" value={downloadFormat} onChange={(e) => onChangeDownloadFormat(e.target.value)} className="px-3 py-2.5 rounded-xl border border-border text-sm text-foreground-secondary bg-white">
+            {availableDownloadFormats.map((format) => <option key={format} value={format}>{format.toUpperCase()}</option>)}
+          </select>
+        ) : (
+          <span className="px-3 py-2.5 text-sm text-foreground-secondary" aria-label="다운로드 형식">{downloadFormat.toUpperCase()}</span>
+        )}
+        <select aria-label="다운로드 글꼴" value={selectedFont} onChange={(e) => onChangeSelectedFont(e.target.value)} className="px-3 py-2.5 rounded-xl border border-border text-sm text-foreground-secondary bg-white max-w-[120px]">
           {fontOptions.map((font) => <option key={font} value={font}>{font}</option>)}
         </select>
         <button onClick={() => onOpenContractRisk(viewDoc)} className="px-4 py-2.5 rounded-xl border border-danger/30 text-sm text-danger font-medium hover:bg-danger/5 transition-colors whitespace-nowrap">

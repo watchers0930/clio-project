@@ -2,7 +2,7 @@ import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-conte
 import { deleteDocumentChain } from '@/lib/documents/delete-chain';
 import { uuid } from '@/lib/attendance/date';
 import { documentStatusLabel } from '@/lib/documents/document-status';
-import { checkRowStoragePath, filesBucket } from '@/lib/storage/files-bucket';
+import { checkRowStoragePath, filesBucket, safeStorageExt } from '@/lib/storage/files-bucket';
 import { ApiError, errorResponse } from '@/lib/http/api-error';
 import { resolveBuiltinTemplate } from '@/lib/templates/builtin';
 import { embedLeaveInputs, serverLeaveInputs, linkGeneratedLeave, leaveLinkFailure } from '@/lib/leave/leave-document';
@@ -23,7 +23,6 @@ import { resolveDocumentLinks } from '@/lib/documents/document-links';
 import { buildDocumentInsertPayload, loadSourceChunksFromFiles } from '@/app/api/generate/route-helpers';
 import { kstDateStr, kstDateFromISO } from '@/lib/utils/date-kst';
 import { composeInputsContent } from '@/lib/documents/embedded-inputs';
-import { storageExtOf } from '@/lib/documents/download-format';
 
 export const maxDuration = 60;
 
@@ -127,8 +126,8 @@ export async function GET(request: NextRequest) {
         originDocumentId: d.origin_document_id ?? null,
         originContext: d.origin_context ?? null,
         outputFormat: d.output_format ?? null,
-        // 다운로드 포맷 선택지용 — 저장 경로 자체는 내려주지 않는다
-        storageExt: storageExtOf(d.storage_path),
+        // 다운로드 포맷 선택지용 — 저장 경로 자체는 내려주지 않는다. 다운로드 서버와 같은 경로 검사(위조 경로는 없음)
+        storageExt: safeStorageExt(d.storage_path),
       };
     }).sort((a, b) => `${b.createdAt}`.localeCompare(`${a.createdAt}`));
 

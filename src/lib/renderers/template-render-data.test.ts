@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildTemplateRenderData } from "./template-render-data";
-import { resolveBuiltinTemplateBundleByName } from "@/lib/templates/builtin";
+import { builtinTemplateBundleByExactName } from "@/lib/templates/builtin";
 
 test("미입력 칸에 입력 안내문(placeholder)을 값으로 넣지 않는다 — 기본값만 쓴다", () => {
-  const b = resolveBuiltinTemplateBundleByName("표준근로계약서")!;
+  const b = builtinTemplateBundleByExactName("표준근로계약서")!;
   const { replacements } = buildTemplateRenderData({
     markdown: "", title: "표준근로계약서", templateBundle: b.bundle,
     documentInputs: { employee_name: "홍길동" },

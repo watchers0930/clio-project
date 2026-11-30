@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyShareTransferDisplay, isShareTransferTemplateName } from "./share-transfer";
-import { resolveBuiltinTemplateBundleByName } from "./builtin";
+import { builtinTemplateBundleByExactName } from "./builtin";
 import { isCompanyIssuedTemplateName, isPartySignedTemplateName } from "@/lib/settings/company-seal";
 import { renderPdf } from "@/lib/renderers/pdf-renderer";
 import { isContractTemplate } from "@/lib/contract-fields";
+import { resolveDocumentTemplate } from "@/lib/templates/resolve-document-template";
+import { composeInputsContent } from "@/lib/documents/embedded-inputs";
 
 const AUTHOR = "data:image/png;base64,QVVUSE9S";
 
@@ -36,11 +38,14 @@ test("당사자 서명 문서 — 회사 직인 문서가 아니고, 제목으�
   assert.equal(isPartySignedTemplateName("주식양수도계약서"), true);
   assert.equal(isCompanyIssuedTemplateName("주식양수도계약서"), false);
   assert.equal(isPartySignedTemplateName("표준근로계약서"), false);
-  assert.equal(resolveBuiltinTemplateBundleByName("주식양수도계약서 (2026-11-30 생성)")?.name, "주식양수도계약서");
+  // 생성 문서는 저장된 양식명으로 판정(제목은 양식명 없는 옛 문서에만)
+  const resolved = resolveDocumentTemplate({ title: "주식양수도계약서 (2026-11-30 생성)", template_id: null, content: composeInputsContent("본문", { __template_name: "주식양수도계약서" }) });
+  assert.equal(resolved.kind === "builtin" ? resolved.name : null, "주식양수도계약서");
+  assert.equal(builtinTemplateBundleByExactName("주식양수도계약서 (2026-11-30 생성)"), null, "정확 일치만 — 제목으로 번들을 찾지 않는다");
 });
 
 test("PDF 양식 — 계약서와 별지 요청서가 함께 나오고 작성자 서명 이미지는 들어가지 않는다", async () => {
-  const builtin = resolveBuiltinTemplateBundleByName("주식양수도계약서")!;
+  const builtin = builtinTemplateBundleByExactName("주식양수도계약서")!;
   const out = await renderPdf("", "주식양수도계약서", undefined, {
     templateBundle: builtin.bundle,
     templateName: builtin.name,
@@ -91,6 +96,6 @@ test("입력 화면 섹션 — 문서 정보·양도인·양수인·주식과 �
   assert.deepEqual(groups.map((g) => g.name), ["문서 정보", "양도인 (주식을 넘기는 분)", "양수인 (주식을 받는 분)", "양도 주식과 대금", "명의개서 요청서"]);
   assert.ok(groups[1].fields.every((f) => f.key.startsWith("transferor_")));
   assert.ok(groups[2].fields.every((f) => f.key.startsWith("transferee_")));
-  const labor = resolveBuiltinTemplateBundleByName("표준근로계약서")!;
+  const labor = builtinTemplateBundleByExactName("표준근로계약서")!;
   assert.deepEqual(groupTemplateFields(labor.bundle.fields).map((g) => g.name), [""]);
 });

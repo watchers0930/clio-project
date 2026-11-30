@@ -7,7 +7,7 @@ import { renderDocx } from "@/lib/renderers/docx-renderer";
 import { renderPdf } from "@/lib/renderers/pdf-renderer";
 import { composeTemplateInputs } from "@/lib/documents/template-render-inputs";
 import { resolveDocumentTemplate } from "@/lib/templates/resolve-document-template";
-import { resolveBuiltinTemplateBundleByName } from "@/lib/templates/builtin";
+import { builtinTemplateBundleByExactName } from "@/lib/templates/builtin";
 import { DEFAULT_THEME } from "@/lib/renderers/types";
 import { injectApprovalSignatures } from "@/lib/approval/inject-signatures";
 
@@ -20,7 +20,7 @@ const LEAVE_INPUTS = {
   __template_name: "휴가원", employee_name: "박세영", department: "개발팀", leave_type: "monthly",
   leave_start_date: "2026-11-19", leave_end_date: "2026-11-19", leave_reason: "휴식", company_name: "시험회사",
 };
-const leave = resolveBuiltinTemplateBundleByName("휴가원")!;
+const leave = builtinTemplateBundleByExactName("휴가원")!;
 const countSig = (html: string) => html.split(SIG.toString("base64")).length - 1;
 
 test("휴가원 HTML — 양식이 결재란에 넣은 서명이 있으면 끝에 다시 붙이지 않는다", async () => {

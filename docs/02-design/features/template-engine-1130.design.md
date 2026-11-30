@@ -562,3 +562,20 @@ from pg_proc p where p.proname in ('submit_document_approval','leave_write','lea
 - 옛 문서 데이터 보정(F1-R4)
 - 다운로드 감사 로그 신설
 - 배포·운영 DDL 실행(커밋까지)
+
+---
+
+## 부록 — 구현 반영 사항 (2026-11-30, 갭분석 G-1·G-2·G-3 및 후속 정리)
+
+교차수정·후속 정리로 설계와 달라진 규칙. 구현이 기준이다.
+
+| 항목 | 설계 원안 | 구현 | 근거 |
+| --- | --- | --- | --- |
+| 입력값 검증 한도(G-1) | 값당 10,000자·추가 키 20개, 입력값이 바뀌면 전체 검증 | 짧은 칸 10,000자·긴 값 50,000자·추가 키 50개. 형식·길이는 **바뀐 칸만**, 키 개수는 늘릴 때만, 필수 누락은 전체(`lib/documents/input-validation.ts`) | 기존 문서의 옛 값 때문에 본문 저장이 막히던 문제(백엔드 MED-3) |
+| 다운로드 계획(G-2) | `planDownload({ requested, inline, facts, outputFormat })` P1~P7 | `rerenderable` 입력 추가, `stored.format` 에 `'inline'`, P6(PDF+재렌더 가능 → 재렌더)·P6'(비빌트인 저장 HTML+PDF → 저장본) | 현행 동작 보존 |
+| 076 헬퍼(G-3) | — | `document_inputs_of(jsonb, text)` 추가, preflight 에 `prosecdef` 기대값 | 백엔드 MED-5 |
+| 판단 재료 단일 출처(G-6) | 화면·서버 각각 생성 | `lib/documents/download-facts.ts` `buildDownloadFacts`·`isLabelDocument`·`resolveDownloadFormats`·`pickFormat` 을 화면 훅·다운로드 서버가 공용. 저장 확장자는 `files-bucket.safeStorageExt`(다운로드 서버·목록 API 같은 경로 검사, G-4) | 한쪽만 고치면 400 회귀 |
+| 입력값 비교(G-7) | 화면·서버 복사 | `embedded-inputs.sameInputs` 공용 | 저장 게이트·PATCH 조건 일치 |
+| 번들 조회기(G-10) | 부분 일치 조회기 유지 | 삭제 → `builtinTemplateBundleByExactName`(정확 일치, 테스트·샘플 전용) | 판정 오용 시 오판 재발 방지 |
+| 다운로드 실패 안내(G-5) | 400 이면 서버 문구 | 세 경로(뷰어·생성 직후·상세/버전/검색) 모두 `lib/documents/download-error` | 일관성 |
+| 남긴 것 | G-8(잘못된 포맷 요청도 서명·직인 로드 후 400) | 미반영 — 화면은 허용 포맷만 보내 실발생 거의 없음, 준비 함수 분리 회귀 위험 대비 이득 작음 | 다음 다운로드 경로 수정 때 |

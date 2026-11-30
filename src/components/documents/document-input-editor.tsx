@@ -8,7 +8,7 @@ import {
   resolveDocumentInputForm,
   type ResolveInputFormResult,
 } from '@/lib/documents/resolve-input-form';
-import { parseEmbeddedInputs, buildContentWithInputs } from '@/lib/documents/embedded-inputs';
+import { parseEmbeddedInputs, buildContentWithInputs, sameInputs } from '@/lib/documents/embedded-inputs';
 
 /**
  * 뷰어의 `입력값 편집` 모드. 저장된 content의 선두 DOCUMENT_INPUTS를 공용 폼 값으로 복원하고,
@@ -62,11 +62,6 @@ const savedInputsOf = (savedContent: string | undefined): Record<string, string>
   return parsed.ok ? parsed.inputs : null;
 };
 
-// 서버 PATCH의 sameInputs(api/documents/[id]/route.ts)와 같은 비교 — 서버 함수가 route 지역 함수라 화면에 같은 식을 둔다
-function sameInputs(a: Record<string, string>, b: Record<string, string>) {
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && a[k] === b[k]);
-}
 
 /**
  * 서버 PATCH(inputsViolation)와 같은 조건으로 검증한다.
@@ -192,19 +187,19 @@ export function DocumentInputEditor({
 
       <div className="sticky bottom-0 flex flex-col gap-2 border-t border-border bg-white pt-3">
         {validation.missingLabels.length > 0 && (
-          <p className="text-xs text-danger">
+          <p role="alert" className="text-xs text-danger">
             필수 항목을 입력하세요: {validation.missingLabels.join(', ')}
           </p>
         )}
         {formatErrors.length > 0 && (
-          <p className="text-xs text-danger">입력 형식을 확인하세요: {formatErrors.join(', ')}</p>
+          <p role="alert" className="text-xs text-danger">입력 형식을 확인하세요: {formatErrors.join(', ')}</p>
         )}
         {workRowsCorrupt && (
-          <p className="text-xs text-danger">
+          <p role="alert" className="text-xs text-danger">
             금주 업무 데이터가 손상되어 저장할 수 없습니다. 위 표에서 복구 후 다시 시도하세요.
           </p>
         )}
-        {tooManyKeys && <p className="text-xs text-danger">{TOO_MANY_KEYS_MESSAGE}</p>}
+        {tooManyKeys && <p role="alert" className="text-xs text-danger">{TOO_MANY_KEYS_MESSAGE}</p>}
         <div className="flex items-center gap-2">
           <button
             type="button"

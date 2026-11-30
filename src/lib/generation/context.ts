@@ -366,7 +366,8 @@ export async function persistCompletedRender(params: {
     versionFields,
     originDocumentId,
     originContext,
-    // 휴가원은 서버 입력값(serverLeaveInputs)에 이미 양식명이 있다 — 그 밖은 AI 본문에 든 주석의 양식명을 믿지 않는다
+    // 양식명은 서버가 정한 값만 저장한다: 양식 없이 만든 문서(templateName 없음)는 null — AI 본문 주석에 든 양식명을 믿지 않는다.
+    // (휴가원 양식명은 여기서가 아니라 serverLeaveInputs 가 입력값에 직접 넣는다)
     serverTemplateName: params.templateName === undefined ? null : serverTemplateNameFor(templateId, params.templateName),
   });
   // storage_path 는 사용자 세션 쓰기가 막혀 있어(054) 인증 확인을 마친 서버가 service role 로 넣는다 — created_by 는 인증 사용자 그대로

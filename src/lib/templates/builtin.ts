@@ -1,3 +1,4 @@
+import { builtinByExactName } from '@/lib/templates/builtin-registry';
 import { createWorklogTemplateBundle, WORKLOG_TEMPLATE_NAME, isWorklogTemplateName } from '@/lib/templates/worklog';
 import {
   BUILTIN_EMPLOYMENT_CERTIFICATE_TEMPLATE_ID,
@@ -144,21 +145,11 @@ export function resolveBuiltinTemplateBundle(
 }
 
 /**
- * 이름으로 빌트인 번들 조회(테스트·미리보기 샘플용 번들 조회기).
+ * 정확한 양식 이름으로 빌트인 번들 조회(테스트·미리보기 샘플용).
  * ⚠️ 문서가 어떤 양식인지 판정하는 데 쓰지 않는다 — 판정은 resolveDocumentTemplate(resolve-document-template.ts) 하나만.
- *    이 함수는 부분 일치('근로계약서 초안'도 근로계약서)라 판정에 쓰면 직접 작성 문서가 양식으로 오판된다.
+ * (예전 부분 일치 조회기는 '근로계약서 초안'도 근로계약서로 봐 판정에 쓰이면 오판이 돌아오므로 정확 일치만 남겼다)
  */
-export function resolveBuiltinTemplateBundleByName(
-  name: string | undefined | null,
-): { name: string; bundle: TemplateBundle } | null {
-  if (!name) return null;
-  let id: string | null = null;
-  if (isStandardLaborContractTemplateName(name)) id = BUILTIN_STANDARD_LABOR_CONTRACT_TEMPLATE_ID;
-  else if (isEmploymentCertificateTemplateName(name)) id = BUILTIN_EMPLOYMENT_CERTIFICATE_TEMPLATE_ID;
-  else if (isLeaveApplicationTemplateName(name)) id = BUILTIN_LEAVE_APPLICATION_TEMPLATE_ID;
-  else if (isApprovalRequestTemplateName(name)) id = BUILTIN_APPROVAL_REQUEST_TEMPLATE_ID;
-  else if (isWeeklyReportTemplateName(name)) id = BUILTIN_WEEKLY_REPORT_TEMPLATE_ID;
-  else if (isWorklogTemplateName(name)) id = BUILTIN_WORKLOG_TEMPLATE_ID;
-  else if (isShareTransferTemplateName(name)) id = BUILTIN_SHARE_TRANSFER_TEMPLATE_ID;
-  return id ? resolveBuiltinTemplateBundle(id) : null;
+export function builtinTemplateBundleByExactName(name: string): { name: string; bundle: TemplateBundle } | null {
+  const descriptor = builtinByExactName(name);
+  return descriptor ? resolveBuiltinTemplateBundle(descriptor.id) : null;
 }

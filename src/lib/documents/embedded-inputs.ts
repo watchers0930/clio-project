@@ -162,3 +162,12 @@ export function withServerTemplateName(
 export function serverTemplateNameFor(templateId: string | null | undefined, templateName: string | null | undefined): string | null {
   return templateName && (!templateId || templateId.startsWith('__builtin_')) ? templateName : null;
 }
+
+/**
+ * 입력값이 같은가(키 집합·값 모두) — 서버 PATCH 검증(api/documents/[id])과 화면 저장 게이트(document-input-editor)가 같이 쓴다.
+ * 두 곳에 같은 식을 복사해 두면 한쪽만 바뀌어 '화면은 저장 가능·서버는 거부'가 다시 생긴다.
+ */
+export function sameInputs(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && a[k] === b[k]);
+}

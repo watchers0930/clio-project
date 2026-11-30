@@ -6,7 +6,7 @@ import { patchDocument, type DocumentPatch } from '@/lib/documents/patch-documen
 import type { DocumentItem as Document } from '@/components/documents/page-types';
 import type { useToast } from '@/components/ui/toast';
 import { pickDownloadFormat } from '@/components/documents/use-download-formats';
-import { downloadErrorText, downloadRejectedError } from '@/components/documents/download-error';
+import { downloadErrorText, downloadRejectedError } from '@/lib/documents/download-error';
 import { downloadDocumentFile } from '@/lib/documents/download-document';
 
 interface ConfirmApi {

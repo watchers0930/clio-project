@@ -10,7 +10,7 @@ import { getAuthUserId } from '@/lib/auth-helper';
 import { scheduleDocumentEmbedding } from '@/lib/ai/embed-document';
 import { canAccessDocument, canManageDocument, getUserRoleInfo } from '@/lib/permissions';
 import { loadDocumentDetail } from '@/lib/documents/document-detail-ops';
-import { composeInputsContent, inputValuesRecord, preserveServerOwnedInputs, readDocumentInputs, splitInputsContent } from '@/lib/documents/embedded-inputs';
+import { composeInputsContent, inputValuesRecord, preserveServerOwnedInputs, readDocumentInputs, sameInputs, splitInputsContent } from '@/lib/documents/embedded-inputs';
 import { resolveDocumentInputForm } from '@/lib/documents/resolve-input-form';
 import { validateDocumentInputs } from '@/lib/documents/input-validation';
 
@@ -188,9 +188,5 @@ function inputsViolation(current: CurrentDocument, prev: Record<string, string> 
   };
 }
 
-function sameInputs(a: Record<string, string>, b: Record<string, string>) {
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && a[k] === b[k]);
-}
 
 // 문서 삭제는 단건·일괄 모두 /api/documents?id= (documents/route.ts) 한 경로로만 한다 — 같은 규칙의 두 번째 구현이던 DELETE 는 호출처가 없어 제거(11-30)

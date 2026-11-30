@@ -2,7 +2,7 @@
 
 import type { DocumentItem as Document } from '@/components/documents/page-types';
 import type { useToast } from '@/components/ui/toast';
-import { downloadErrorText, downloadRejectedError } from '@/components/documents/download-error';
+import { downloadErrorText, downloadRejectedError } from '@/lib/documents/download-error';
 
 type GeneratedDownloadMeta = {
   fileName: string | null;

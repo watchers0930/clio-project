@@ -371,3 +371,18 @@ FE는 B 단계의 응답 계약(§3)만 의존한다. 같은 계약이면 BE 구
 1. **재처리 경로의 한도 주체** — ✅ `files/[id]/reprocess`와 `files/bulk-reprocess`는 내부 비밀값으로 files/process를 호출한다. 기획서대로 files/process 내부 모드가 파일 소유자의 ai:ingest를 차감하면, 관리자의 대량 재처리가 **다른 사용자의 업로드 한도를 소진**한다. 설계안: 재처리 진입점에서 요청자의 `ai:reprocess`(5/h, bulk는 요청당 50파일)를 차감한다. 이 재처리에서 비롯된 내부 호출은 ai:ingest를 건너뛰고 provider 예산만 쓴다. 내부 호출에 재처리 표시를 전달하는 방법(예: 내부 헤더)은 내부 비밀값 검증을 통과한 요청에서만 신뢰한다. 탈락안: (a) 소유자에게 차감 — 다른 사용자의 한도를 소진시키므로 탈락. (b) 한도 없음 — 대량 비용 방어 목적에 어긋나므로 탈락.
 2. **업로드 처리 중 한도 초과** — files/process는 `after()`로 비동기 실행되므로 429를 사용자가 직접 받지 못한다. 한도 초과 시 기존 `files.status='error'`로 표시하고 사유를 서버 로그에 남긴다. 사용자는 재처리로 복구한다(조용히 성공 처리 금지).
 3. **070 오류 구분 키 전달** — supabase-js가 `details`를 넘겨주는지 ⚠️ 미확인. B1 첫 단계에서 확인하고, 안 되면 HINT로 대체한다(§2.1).
+
+---
+
+## 부록 — 구현 반영 사항 (2026-11-30, 갭분석 G-1 및 후속 수정)
+
+교차수정·독립 리뷰 반영으로 생기거나 바뀐 계약. 구현과 운영 절차서(`supabase/operations/security-hardening-1130.md`)가 기준이다.
+
+- **073** `replace_file_chunks`·`replace_local_file_chunks` — 청크 교체 원자화(선삭제 후 실패 시 색인 소실 방지). `replace_local_file_chunks` 는 사용자 세션 실행 허용(SECURITY INVOKER, 설계)
+- **070 `submit_document_approval`** — 상신을 한 트랜잭션(문서 잠금·결재 건·단계·상태). 보상 RPC 제거. 거부 사유 DETAIL(`workflow_locked`·`leave_linkage_required`·`not_owner`·`actor_inactive`·`document_not_found`·`invalid_approval_line`·`invalid_argument`) → `lib/approval/submit-guard.ts` 문구 매핑. 076 이 같은 함수를 양식명 판정 규칙으로 다시 정의
+- **AI 한도** — bucket `ai:provider:internal` 추가, 삭제 오류 code `linked_resource`(23503)·`unavailable`, `contract-risk/[id]/apply` 는 예비 scope `ai:ocr`, 전역 입력·출력·timeout 상한 제거. Gmail 동기화는 새 메일이 있을 때만 차감, 재인덱싱은 색인 삭제 전 차감, 청크 실패 시 색인 행 되돌림
+- **074 users 칼럼 권한** — 일반 사용자 조회 불가: phone·address·resident_no·hire_date·account_lock_hash·memo_lock_hash. 앱 노출 규칙 단일 출처 `lib/users/user-columns.ts`(로그인·내 정보 같은 필드, 개인정보는 관리자 응답·본인 프로필만, 잠금 해시는 어떤 응답에도 없음)
+- **잠금 fail-closed** — 계정관리 잠금 해시는 서버 권한 조회, 조회 실패·행 없음은 423. 메모 잠금 검증 실패는 503
+- **075** 대량이체 장부 FK RESTRICT + 영구 삭제 전 확인에 장부 5개 테이블
+- **적용 순서** 070~073(+075) → 앱 배포 → 074, 롤백은 074 먼저. 리허설 SQL 은 단정(assert)형
+- **알려진 잔여** — 071 은 적용 시점의 RLS 테이블에만 정책을 붙인다. 이후 새로 RLS 를 켜는 테이블 마이그레이션에는 `active_user_required` 정책을 함께 넣어야 한다(누락 점검 SQL: 절차서·리허설 확인 2)
