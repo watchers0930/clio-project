@@ -67,6 +67,7 @@ html,body{margin:0;padding:0;background:#fff;}
 .share-transfer .recipient span{padding:0 3mm 0 0;}
 .share-transfer .attach{padding:0 0 0 4mm;}
 .share-transfer .attach > div{padding:0 0 1mm;}
+.share-transfer .guide strong{padding:0 2mm 0 0;}
 .share-transfer .guide{padding:3mm 4mm;border:0.3mm solid #999;background:#fafafa;font-size:3.2mm;line-height:1.65;}
 @media screen{
   .share-transfer .request{padding-top:20mm;border-top:0.3mm dashed #bbb;}
@@ -186,7 +187,7 @@ html,body{margin:0;padding:0;background:#fff;}
     </div>
 
     <div class="block">
-      <div class="guide">※ 주권이 발행되지 않은 주식은 양도인이 확정일자 있는 증서로 회사에 통지해야 회사 외의 제3자에게도 양도를 주장할 수 있습니다. 이 요청서를 내용증명 우편으로 보내거나 확정일자를 받아 제출하면 그 통지로 쓸 수 있습니다.</div>
+      <div class="guide"><strong>안내</strong> 주권이 발행되지 않은 주식은 양도인이 확정일자 있는 증서로 회사에 통지해야 회사 외의 제3자에게도 양도를 주장할 수 있습니다. 이 요청서를 내용증명 우편으로 보내거나 확정일자를 받아 제출하면 그 통지로 쓸 수 있습니다.</div>
     </div>
 
     <div class="sign">
