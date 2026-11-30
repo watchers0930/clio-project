@@ -250,3 +250,25 @@ KST · 주 월~일 · 날짜 라벨 `MM/DD (요일)` · 보고기간 월~금(토
 | R10 | 화면 계약 타입은 `types/autolog.ts` 한 곳, 응답 정규화 함수는 `lib/autolog/client-contract.ts`(hooks 폴더에는 hook 만) | 프론트 #8, 5대 원칙 5 |
 | R11 | 화면 문구는 서버 결과 상태로 안내(반영됨·대기·요청함 구분), 비밀번호 입력은 라벨·오류 연결 | 프론트 #6·#7 |
 | R12 | 4주 지난 `pending`·`deleting` 마감은 정리 작업만 수행(사용자 쓰기 창은 −13일까지라 경합 없음) — 의도된 동작으로 유지 | L2 판단 |
+
+### 21.1 최종 반증 리뷰(백엔드·화면) 반영 — 설계 정정 (2026-12-01)
+| # | 규칙 | 이유(근거) |
+|---|---|---|
+| R13 | **고아 행 자동 삭제 폐지** — 행 제거는 '이번 주 내 항목의 삭제(`deleting`)'로만. 모르는 표시가 붙은 행은 사람 행으로 보고 건드리지 않음. `autolog_existing_markers` 제거 | 백엔드 MED-1(재현): 남의·지난주 자동 행을 복사해 오면 조용히 삭제됨 — 사람이 쓴 행은 비파괴가 기본 |
+| R14 | **본문(content)은 그 주의 자동 문서(`automatic_document_id`)일 때만 기계가 갱신** — 사용자가 고른 대상 문서는 입력값(행·기간·작성일)만 바꾸고 본문은 그대로(`p_content` null) | 백엔드 MED-3: 직접 쓴 주간업무의 본문이 행 표로 통째로 덮어써짐 |
+| R15 | 대기·마감 알림은 **상태가 실제로 바뀐 항목이 있을 때만** — `autolog_defer_items` 는 값이 같으면 갱신하지 않고 바뀐 행 수를 반환, 0 이면 알리지 않음 | 백엔드 MED-2: 승인·삭제·직접 작성 주에 매일 같은 알림 |
+| R16 | 자동 문서 입력값에 `report_title:'주간업무'` | 백엔드 L1: 필수 입력값 누락으로 사용자 수정 저장이 막힘 |
+| R17 | 4주 만료는 `autolog_expire_items` RPC 안에서 주 잠금으로 — pending→dismissed(updated_at 갱신), deleting→항목 삭제 | 백엔드 L2: 잠금 밖 갱신·deleting 잔존 |
+| R18 | '지금 반영'·'반영 대상 바꾸기'에도 쓰기 한도 | 백엔드 L3 |
+| R19 | 같은 내용 재전송(unchanged)이라도 항목이 대기(pending)면 반영 시도 | 백엔드 L4: 반영 실패 후 재시도가 복구 못 함 |
+| R20 | 설정 행이 없는(아직 안 쓴) 사람이 설정을 저장하면 `enabled` 기본 true(첫 사용 = 켬) | 화면 MED-1: 알림만 끄면 기능 자체가 꺼짐 |
+| R21 | 화면 간격은 gap/padding 만, `label` 은 텍스트만 감싸고 레이아웃은 바깥 div(전역 `label{display:inline-block}`·`*{margin:0}`) | 화면 MED-2·3 |
+| R22 | 결과 안내 색: 반영됨·변화 없음 = 성공, 대기·실패 = 정보(파랑) | 화면 MED-4 |
+| R23 | 기능 꺼짐 403 에 `code:'autolog_disabled'` → 위젯이 설정을 다시 읽어 '켜기' 카드로 | 화면 L1 |
+| R24 | 그 밖: 검색용 표 `[ ] ( )` 이스케이프, `forbidden` 문구, Windows PowerShell 연결 안내, 문장 속 버튼 크기, 순수 함수·타입은 lib/types 로(hooks·components 에서 분리), 대상 창 닫기 경합, 위젯 삭제 문구 | 백엔드 L8·화면 L5~L12 |
+| — | `completed`(사용자가 '완료' 표시) 문서는 결재 잠금이 아니므로 계속 반영 — 의도된 동작 | 백엔드 L5 판단 |
+| — | 비밀번호 변경·재설정 시 토큰 일괄 폐기, 폐기 실패 재시도 | 백엔드 L6 — 남은 위험(§20), 다음 단계 |
+| — | 평문 토큰 창의 X 는 복사 전엔 닫히지 않음(실수 방지, 아래 [닫기]는 항상 닫힘) — 의도 유지 | 화면 L5 판단 |
+| — | Windows PowerShell 연결 안내 — 실측 못 한 명령을 추측해 넣지 않음. 사무실 사용 환경(cmux·웹)과 무관, Windows Claude Code 사용자가 생기면 실측 후 추가 | 화면 L12 — 남은 위험 |
+| — | 기존 화면(gmail 패널·일정 등)의 `label` flex 도 같은 전역 규칙에 눌림 — 이번 범위 밖, 클리오 여백 점진 정리 대상 | 화면 MED-2 파생 |
+| 구현 위치 | `lib/autolog/item-view.ts`(상태 문구 순수 함수), `components/autolog/autolog-status-badge.tsx`(설정·대시보드 공용 UI), `hooks/use-autolog-result-toast.ts`(결과 안내 한 곳), `lib/autolog/result-text.ts`(`describeResult`) | R24 폴더 규칙 |

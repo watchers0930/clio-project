@@ -120,7 +120,7 @@ begin
   update documents set input_values=coalesce(input_values,'{}')||jsonb_build_object('work_rows',p_rows)
     ||case when p_period is null then '{}'::jsonb else jsonb_build_object('report_period',p_period) end
     ||case when p_report_date is null then '{}'::jsonb else jsonb_build_object('report_date',p_report_date) end,
-    content=p_content where id=p_document;
+    content=case when p_content is null then content else p_content end where id=p_document; -- R14: 사용자가 고른 대상 문서는 본문 불변(null)
   for r in select * from jsonb_to_recordset(p_item_results) as x(id uuid,sync_status text) loop
     if r.sync_status='deleting' then delete from autolog_items where id=r.id and user_id=p_user;
     else update autolog_items set sync_status=r.sync_status,pending_reason=null where id=r.id and user_id=p_user; end if;
@@ -204,17 +204,44 @@ begin
 end $$;
 
 create or replace function public.autolog_defer_items(p_user uuid,p_week_start date,p_state text,p_items jsonb)
-returns void language plpgsql security definer set search_path=public as $$
+returns integer language plpgsql security definer set search_path=public as $$
+declare changed integer;
 begin
   perform pg_advisory_xact_lock(hashtextextended('autolog:'||p_user||p_week_start,0));
-  -- 승인 마감은 아직 반영되지 않은 항목(pending·deleting)만 — 이미 문서에 들어간 항목을 '마감'으로 바꾸지 않는다(설계 §21 R3)
-  update autolog_items i set sync_status=case when p_state='approved' then 'dismissed' else i.sync_status end,
-    pending_reason=case when p_state='approved' then null when p_state='dismissed' then 'week_dismissed'
-      when p_state in ('locked','new_version','manual_report','conflict') then p_state else 'error' end
-    from jsonb_to_recordset(p_items) as x(id uuid,updated_at timestamptz,sync_status text)
-    where i.id=x.id and i.user_id=p_user and i.work_date between p_week_start and p_week_start+6
+  -- 승인 마감은 미반영(pending·deleting)만 dismissed(R3). 값이 같으면 갱신하지 않고, 실제로 바뀐 수를 돌려준다
+  -- — 호출부는 0 이면 알리지 않는다(매일 정리가 같은 대기·마감을 반복 알리지 않게, R15)
+  with target as (
+    select i.id,
+      case when p_state='approved' then 'dismissed' else i.sync_status end as next_status,
+      case when p_state='approved' then null when p_state='dismissed' then 'week_dismissed'
+        when p_state in ('locked','new_version','manual_report','conflict') then p_state else 'error' end as next_reason
+    from autolog_items i join jsonb_to_recordset(p_items) as x(id uuid,updated_at timestamptz,sync_status text) on i.id=x.id
+    where i.user_id=p_user and i.work_date between p_week_start and p_week_start+6
       and i.updated_at=x.updated_at and i.sync_status=x.sync_status
-      and (p_state<>'approved' or i.sync_status in ('pending','deleting'));
+      and (p_state<>'approved' or i.sync_status in ('pending','deleting'))
+  )
+  update autolog_items i set sync_status=t.next_status,pending_reason=t.next_reason,updated_at=clock_timestamp()
+    from target t where i.id=t.id
+      and (i.sync_status is distinct from t.next_status or i.pending_reason is distinct from t.next_reason);
+  get diagnostics changed = row_count;
+  return changed;
+end $$;
+
+-- R17: 4주 지난 대기 마감을 주 잠금 안에서 — pending→dismissed, deleting→항목 삭제(행은 잠긴 문서에 남아도 사람 행 취급)
+create or replace function public.autolog_expire_items(p_users uuid[],p_before date)
+returns integer language plpgsql security definer set search_path=public as $$
+declare w record; n integer := 0; c integer;
+begin
+  for w in select distinct i.user_id,(i.work_date-(extract(isodow from i.work_date)::integer-1))::date as ws
+    from autolog_items i where i.user_id=any(p_users) and i.work_date<p_before and i.sync_status in ('pending','deleting') loop
+    perform pg_advisory_xact_lock(hashtextextended('autolog:'||w.user_id||w.ws,0));
+    delete from autolog_items where user_id=w.user_id and work_date between w.ws and w.ws+6 and work_date<p_before and sync_status='deleting';
+    get diagnostics c = row_count; n := n + c;
+    update autolog_items set sync_status='dismissed',pending_reason=null,updated_at=clock_timestamp()
+      where user_id=w.user_id and work_date between w.ws and w.ws+6 and work_date<p_before and sync_status='pending';
+    get diagnostics c = row_count; n := n + c;
+  end loop;
+  return n;
 end $$;
 
 create or replace function public.autolog_list_weeks(p_user uuid,p_from date,p_to date)
@@ -254,19 +281,6 @@ returns table(user_id uuid) language sql stable security definer set search_path
     and n.created_at>=p_today::timestamp at time zone 'Asia/Seoul')
 $$;
 
--- One bounded lookup for all document markers, across every week owned by this user.
--- UUID ranges preserve PK index access without casting every item id to text.
-create or replace function public.autolog_existing_markers(p_user uuid,p_prefixes text[])
-returns text[] language sql stable security definer set search_path=public as $$
-  select coalesce(array_agg(distinct p.prefix),array[]::text[])
-  from unnest(p_prefixes) as p(prefix)
-  where case when p.prefix ~ '^[0-9a-f]{8}$' then exists(
-    select 1 from autolog_items i where i.user_id=p_user
-      and i.id >= (p.prefix||'-0000-0000-0000-000000000000')::uuid
-      and i.id <= (p.prefix||'-ffff-ffff-ffff-ffffffffffff')::uuid
-  ) else false end
-$$;
-
 create or replace function public.autolog_create_token(p_user uuid,p_name text,p_hash text,p_prefix text,p_days integer)
 returns public.personal_access_tokens language plpgsql security definer set search_path=public as $$
 declare t public.personal_access_tokens;
@@ -282,7 +296,7 @@ end $$;
 
 do $$ declare f record; begin
   for f in select p.oid,p.oid::regprocedure as signature from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='public' and p.proname in ('autolog_ensure_week_document','autolog_apply_rows','autolog_save_item','autolog_set_target','autolog_create_token','autolog_mutate_item','autolog_defer_items','autolog_list_weeks','autolog_pending_weeks','autolog_reminder_candidates','autolog_existing_markers') loop
+    where n.nspname='public' and p.proname in ('autolog_ensure_week_document','autolog_apply_rows','autolog_save_item','autolog_set_target','autolog_create_token','autolog_mutate_item','autolog_defer_items','autolog_list_weeks','autolog_pending_weeks','autolog_reminder_candidates','autolog_expire_items') loop
     if not exists(select 1 from pg_proc p join pg_roles r on r.oid=p.proowner where p.oid=f.oid and
       (r.rolsuper or r.rolbypassrls or (not exists(select 1 from pg_class c where c.oid in
         ('public.users'::regclass,'public.documents'::regclass,'public.autolog_items'::regclass,'public.autolog_weeks'::regclass,'public.personal_access_tokens'::regclass,'public.autolog_settings'::regclass)

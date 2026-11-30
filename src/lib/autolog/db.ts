@@ -3,11 +3,12 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { ApiError } from '@/lib/http/api-error';
 export const autologAdmin = (): SupabaseClient => createAdminSupabaseClient();
 export const ITEM_COLUMNS = 'id,user_id,work_date,task_key,title,content,progress,source,client,sync_status,pending_reason,notified_at,created_at,updated_at';
-export const WEEK_COLUMNS = 'user_id,week_start,document_id,document_created_at,period_written,report_date_written,rows_hash,embedded_at';
+export const WEEK_COLUMNS = 'user_id,week_start,document_id,automatic_document_id,document_created_at,period_written,report_date_written,rows_hash,embedded_at';
 export function dbCheck(error: { code?: string; message?: string } | null) {
   if (!error) return;
   if (error.message?.includes('item_limit')) throw new ApiError('이번 주 항목이 너무 많습니다');
-  if (error.message?.includes('autolog_disabled')) throw new ApiError('설정에서 주간업무 자동기록을 켜 주세요', 403);
+  // 화면이 코드로 '꺼짐'을 알아보고 켜기 카드를 보이게(R23)
+  if (error.message?.includes('autolog_disabled')) throw new ApiError('설정에서 주간업무 자동기록을 켜 주세요.', 403, { code: 'autolog_disabled' });
   if (error.message?.includes('token_limit')) throw new ApiError('활성 토큰은 최대 5개까지 발급할 수 있습니다.');
   if (error.code === 'P0002') throw new ApiError('항목을 찾을 수 없습니다.', 404);
   if (error.code === '42501') throw new ApiError('요청 권한이 없습니다.', 403);

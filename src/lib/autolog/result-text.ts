@@ -20,7 +20,11 @@ const SYNC: Record<string, string> = {
   conflict: '문서가 동시에 수정되어 반영을 미뤘습니다(다음 정리 때 다시 시도)',
   missing: '반영 대상 문서를 찾지 못했습니다',
   empty: '이번 주 항목이 없습니다',
+  forbidden: '자동기록이 꺼져 있거나 반영할 수 없는 문서라 반영하지 않았습니다',
 };
+
+// 반영이 끝났거나 할 일이 없는 상태 — 그 밖(대기·마감·충돌 등)은 정보로 안내한다(R22)
+const SETTLED = new Set(['applied', 'unchanged', 'empty']);
 
 const ITEM_STATE: Partial<Record<AutologItem['sync_status'], string>> = {
   user_edited: '문서에서 직접 고친 행이라 덮어쓰지 않았습니다(설정에서 되돌릴 수 있음)',
@@ -46,6 +50,22 @@ export function summarizeItemResult(result: ItemResult): string {
 
 export function syncLine(sync: SyncResult) {
   return `${SYNC[sync.state] ?? `반영 상태: ${sync.state}`}.`;
+}
+
+/** 화면 안내용 — 서버 응답(ItemResult 또는 SyncResult)을 문구와 색으로. 모르는 모양이면 문구 없음 */
+export function describeResult(data: unknown): { message: string | null; tone: 'success' | 'info' } {
+  if (!data || typeof data !== 'object') return { message: null, tone: 'success' };
+  if ('status' in data) {
+    const r = data as ItemResult;
+    const unsettled = (r.sync && !SETTLED.has(r.sync.state))
+      || (r.item && ['user_edited', 'missing_in_doc', 'pending'].includes(r.item.sync_status) && r.status !== 'deleted');
+    return { message: summarizeItemResult(r), tone: unsettled ? 'info' : 'success' };
+  }
+  if ('state' in data) {
+    const s = data as SyncResult;
+    return { message: syncLine(s), tone: SETTLED.has(s.state) ? 'success' : 'info' };
+  }
+  return { message: null, tone: 'success' };
 }
 
 export function summarizeList(items: AutologItem[]): string {

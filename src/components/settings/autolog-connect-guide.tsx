@@ -62,7 +62,7 @@ export function AutologConnectGuide() {
         </li>
       </ol>
       <div className="flex gap-2.5 rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-[12px] leading-relaxed text-foreground-secondary">
-        <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning" />
+        <span className="flex h-5 shrink-0 items-center"><AlertTriangle size={15} className="text-warning" /></span>
         <div className="flex flex-col gap-1">
           <p>Claude Code 대화 안에서 <code className="font-mono">!</code> 로 실행하지 마세요 — 대화 기록에 토큰이 남습니다.</p>
           <p><code className="font-mono">--scope project</code> 는 쓰지 마세요 — 저장소 파일에 토큰이 평문으로 저장됩니다.</p>

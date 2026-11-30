@@ -17,8 +17,8 @@ export async function reconcileDaily(deadline = Date.now() + 280000, tasks = dai
       .eq('users.is_active', true).gt('user_id', cursor).order('user_id').limit(50);
     dbCheck(settings.error); if (!settings.data?.length) break;
     const ids = settings.data.map(r => r.user_id);
-    const expired = await admin.from('autolog_items').update({ sync_status: 'dismissed', pending_reason: null })
-      .in('user_id', ids).lt('work_date', addDays(current, -28)).in('sync_status', ['pending', 'deleting']);
+    // 4주 지난 대기 마감은 주 잠금 안에서(RPC) — pending→dismissed, deleting→항목 삭제(R17)
+    const expired = await admin.rpc('autolog_expire_items', { p_users: ids, p_before: addDays(current, -28) });
     dbCheck(expired.error);
     const pending = await admin.rpc('autolog_pending_weeks', { p_users: ids, p_since: addDays(current, -28) });
     dbCheck(pending.error);

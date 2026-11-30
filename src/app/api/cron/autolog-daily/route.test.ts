@@ -16,8 +16,10 @@ test('daily cron rejects unauthorized calls and returns HTTP 500 with partial fa
     assert.equal(url.origin, 'https://autolog-test.invalid');
     const table = url.pathname.split('/').at(-1);
     if (table === 'autolog_settings') return Response.json(pages++ === 0 ? [{ user_id: 'owner' }] : []);
+    // 4주 만료는 주 잠금 안 RPC(설계 §21.1 R17) — 잠금 밖 PATCH 는 더 이상 없어야 한다
+    if (table === 'autolog_expire_items') { assert.equal(init?.method, 'POST'); return Response.json(0); }
     if (table === 'autolog_items') {
-      if (init?.method === 'PATCH') return new Response(null, { status: 204 });
+      assert.notEqual(init?.method, 'PATCH', '만료를 잠금 밖에서 갱신하면 안 된다');
       return broken ? Response.json({ code: 'XX000', message: 'unavailable' }, { status: 400 }) : Response.json([]);
     }
     if (table === 'autolog_pending_weeks' || table === 'autolog_weeks') return Response.json([]);

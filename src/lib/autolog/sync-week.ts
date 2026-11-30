@@ -3,7 +3,7 @@ import type { AutologItem, AutologWeek, SyncResult } from '@/types/autolog';
 import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
 import { autologAdmin, dbCheck, ITEM_COLUMNS, WEEK_COLUMNS } from './db';
 import { addDays, documentCreatedAt, todayKst, weekPeriod } from './week';
-import { hash, markerPrefixes, mergeWeekRows, rowsMarkdown } from './rows';
+import { hash, mergeWeekRows, rowsMarkdown } from './rows';
 import { userProfile } from './user-profile';
 import { notifyPending } from './notifications';
 const messages: Record<string, string> = {
@@ -15,9 +15,11 @@ const messages: Record<string, string> = {
   missing_in_doc: '문서에서 빠진 자동 행이 있습니다 — 설정에서 다시 넣을 수 있습니다',
 };
 async function defer(admin: SupabaseClient, userId: string, start: string, state: string, items: AutologItem[]) {
-  dbCheck((await admin.rpc('autolog_defer_items', { p_user: userId, p_week_start: start, p_state: state,
-    p_items: items.map(({ id, updated_at, sync_status }) => ({ id, updated_at, sync_status })) })).error);
-  if (messages[state]) await notifyPending(admin, userId, start, messages[state]);
+  const { data, error } = await admin.rpc('autolog_defer_items', { p_user: userId, p_week_start: start, p_state: state,
+    p_items: items.map(({ id, updated_at, sync_status }) => ({ id, updated_at, sync_status })) });
+  dbCheck(error);
+  // 상태가 실제로 바뀐 항목이 있을 때만 알린다 — 매일 정리가 같은 대기·마감을 반복 알리지 않게(R15)
+  if (messages[state] && typeof data === 'number' && data > 0) await notifyPending(admin, userId, start, messages[state]);
 }
 export async function syncWeek(userId: string, start: string, forceIds: string[] = [], admin = autologAdmin()): Promise<SyncResult> {
   let lastItems: AutologItem[] = [];
@@ -34,7 +36,8 @@ export async function syncWeek(userId: string, start: string, forceIds: string[]
     const last = dates[dates.length - 1] ?? first;
     const created = documentCreatedAt(first);
     profile ??= await userProfile(admin, userId);
-    const inputs = { ...profile, __template_name: '주간업무', work_rows: '[]', report_period: weekPeriod(start, dates), report_date: last };
+    // report_title 은 필수 입력값 — 없으면 사용자가 입력값을 고칠 때 저장이 막힌다(R16)
+    const inputs = { ...profile, __template_name: '주간업무', report_title: '주간업무', work_rows: '[]', report_period: weekPeriod(start, dates), report_date: last };
     const ensured = await admin.rpc('autolog_ensure_week_document', { p_user: userId, p_week_start: start,
       p_title: `주간업무 (${todayKst(new Date(created))})`, p_content: '', p_input_values: inputs, p_created_at: created });
     dbCheck(ensured.error);
@@ -51,13 +54,7 @@ export async function syncWeek(userId: string, start: string, forceIds: string[]
     const values = (document.data.input_values ?? {}) as Record<string, string>;
     const parsed = parseWorkRows(values.work_rows ?? '');
     if (!parsed.ok) { await defer(admin, userId, start, 'conflict', items); return { state: 'conflict', document_id: ensure.document_id }; }
-    const prefixes = markerPrefixes(parsed.rows).filter(p => !items.some(i => i.id.startsWith(p)));
-    const existing = prefixes.length ? await admin.rpc('autolog_existing_markers', { p_user: userId, p_prefixes: prefixes }) : { data: [], error: null };
-    dbCheck(existing.error); // Never interpret a failed lookup as a deleted item.
-    if (!Array.isArray(existing.data) || !existing.data.every(p => typeof p === 'string' && /^[0-9a-f]{8}$/.test(p))) {
-      throw new Error('Invalid autolog marker lookup result');
-    }
-    const merged = mergeWeekRows(parsed.rows, items, forceIds, existing.data);
+    const merged = mergeWeekRows(parsed.rows, items, forceIds);
     const rows = JSON.stringify(merged.rows);
     const period = values.report_period === w.period_written ? weekPeriod(start, dates) : null;
     const reportDate = values.report_date === w.report_date_written ? last : null;
@@ -66,7 +63,9 @@ export async function syncWeek(userId: string, start: string, forceIds: string[]
       && (reportDate === null || reportDate === values.report_date) && statesEqual) return { state: 'unchanged', document_id: ensure.document_id };
     const applied = await admin.rpc('autolog_apply_rows', { p_document: ensure.document_id, p_user: userId, p_week_start: start,
       p_expected_rows: values.work_rows ?? null, p_expected_period: values.report_period ?? null, p_expected_date: values.report_date ?? null,
-      p_rows: rows, p_period: period, p_report_date: reportDate, p_content: rowsMarkdown(merged.rows), p_item_results: merged.results });
+      // 본문은 이 주의 자동 문서일 때만 기계가 쓴다 — 사용자가 고른 대상 문서의 본문은 그대로(R14)
+      p_rows: rows, p_period: period, p_report_date: reportDate,
+      p_content: ensure.document_id === w.automatic_document_id ? rowsMarkdown(merged.rows) : null, p_item_results: merged.results });
     dbCheck(applied.error);
     const state = applied.data as string;
     if (state === 'conflict') continue;

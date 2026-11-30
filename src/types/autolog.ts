@@ -8,7 +8,7 @@ export interface AutologItem {
 }
 export interface AutologSettings { enabled: boolean; reminder: boolean; }
 export interface AutologWeek {
-  user_id: string; week_start: string; document_id: string | null; document_created_at: string | null;
+  user_id: string; week_start: string; document_id: string | null; automatic_document_id: string | null; document_created_at: string | null;
   period_written: string | null; report_date_written: string | null; rows_hash: string | null;
   embedded_at: string | null;
 }
@@ -30,3 +30,8 @@ export interface ApiTokenView {
   /** 불러온 시점 기준 만료 여부(렌더 중 현재 시각을 읽지 않도록 여기서 계산) */
   expired: boolean;
 }
+
+/** 화면에서 항목 올리기 입력 */
+export interface AutologItemInput { date: string; title: string; content?: string; progress?: string; taskKey?: string }
+/** 화면 작업 결과 — 실패면 error(+서버 code), 성공이면 서버 결과 상태로 만든 message 와 안내 색(tone) (설계 §21 R11, §21.1 R22) */
+export interface AutologActionResult { error: string | null; code: string | null; message: string | null; tone: 'success' | 'info' }

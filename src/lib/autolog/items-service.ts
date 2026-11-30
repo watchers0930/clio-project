@@ -32,7 +32,8 @@ export async function upsertItem(userId: string, raw: unknown, source: 'mcp' | '
   const { data, error } = await admin.rpc('autolog_save_item', { p_user: userId, p_body: input, p_source: source, p_client: oneLine(client).slice(0, 40) });
   dbCheck(error);
   const result = data as ItemResult;
-  if (result.status === 'unchanged') return { ...result, sync: null };
+  // 같은 내용 재전송이라도 항목이 아직 대기 중이면 반영을 다시 시도한다 — 반영 실패 뒤 재시도가 복구되게(R19)
+  if (result.status === 'unchanged' && result.item?.sync_status !== 'pending') return { ...result, sync: null };
   // Upsert allows a missing row back, but still respects rows the user edited.
   const sync = await syncWeek(userId, weekStart(date), [], admin);
   return { ...result, item: await readItem(userId, result.item!.id), sync };
@@ -47,6 +48,7 @@ async function readItem(userId: string, id: string) {
   const { data, error } = await autologAdmin().from('autolog_items').select(ITEM_COLUMNS).eq('user_id', userId).eq('id', id).maybeSingle();
   dbCheck(error); return data as AutologItem | null;
 }
+export { budget as autologBudget };
 export async function deleteItem(userId: string, raw: unknown): Promise<ItemResult> {
   const body = parse(deleteSchema, raw); checkWriteDate(body.date);
   const admin = autologAdmin(); await budget(userId, admin);

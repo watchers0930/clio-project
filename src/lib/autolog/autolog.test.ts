@@ -4,7 +4,7 @@ import type { AutologItem } from '@/types/autolog';
 import { addDays, todayKst, weekStart, weekPeriod, documentCreatedAt } from './week';
 import { checkWriteDate, itemSchema, normalizeKey, parse, targetSchema } from './item-request';
 import { parseTokenIssue } from '@/lib/tokens/token-request';
-import { markerPrefixes, mergeWeekRows, rowHash, rowsMarkdown } from './rows';
+import { mergeWeekRows, rowHash, rowsMarkdown } from './rows';
 import { boundedText } from '@/lib/http/bounded-body';
 function item(patch: Partial<AutologItem> = {}): AutologItem {
   return { id: '12345678-0000-4000-8000-000000000001', user_id: 'owner', work_date: '2026-12-01', task_key: 'test',
@@ -61,7 +61,8 @@ test('removed marker reattaches, deleting removes only unmodified automatic rows
   const edited = mergeWeekRows([{ ...r, content: '사람 글' }], [item({ sync_status: 'deleting' })]);
   assert.equal(edited.rows[0].content, '사람 글');
   assert.doesNotMatch(edited.rows[0].note, /자동#/);
-  assert.equal(mergeWeekRows([r], []).rows.length, 0);
+  // 항목 기록이 없는(이미 지워진·남의) 표시 행은 보존 — 행 제거는 deleting 으로만(R13)
+  assert.equal(mergeWeekRows([r], []).rows.length, 1);
 });
 test('insertion preserves manual row order, NFC hashing and markdown escape', () => {
   const manual = (s: string) => ({ date: '', content: s, progress: '', note: '' });
@@ -71,19 +72,23 @@ test('insertion preserves manual row order, NFC hashing and markdown escape', ()
   assert.equal(rowHash({ content: 'é', progress: '' }), rowHash({ content: 'e\u0301', progress: '' }));
   assert.match(rowsMarkdown([manual('<script>|\n')]), /&lt;script&gt;\\\| /);
 });
-test('copied markers from another week are preserved; only confirmed orphan rows are removed', () => {
+test('모르는 표시가 붙은 행(남의·지난주 자동 행 복사)은 해시가 맞아도 지우지 않는다 — 사람 행 비파괴(설계 §21.1 R13)', () => {
   const copied = mergeWeekRows([], [item({ work_date: '2026-11-24' })]).rows[0];
   const current = item({ id: 'abcdef12-0000-4000-8000-000000000001' });
-  const result = mergeWeekRows([copied], [current], [], ['12345678']);
+  const result = mergeWeekRows([copied], [current]);
   assert.equal(result.rows.length, 2);
   assert.deepEqual(result.rows.find(r => r.note.includes('12345678')), copied);
-  assert.deepEqual(mergeWeekRows([copied], [], [], ['12345678']).rows, [copied]);
-  assert.deepEqual(mergeWeekRows([copied], [], [], []).rows, []);
-  const edited = { ...copied, content: '사람이 수정한 지난주 항목' };
-  assert.deepEqual(mergeWeekRows([edited], []).rows, [edited]);
+  assert.deepEqual(mergeWeekRows([copied], []).rows, [copied], '내 항목이 하나도 없는 주에서도 보존');
   const multiple = { ...copied, note: `${copied.note} [자동#87654321.${rowHash(copied)}]` };
-  assert.deepEqual(markerPrefixes([multiple, copied]), ['12345678', '87654321']);
   assert.deepEqual(mergeWeekRows([multiple], []).rows, [multiple]);
+});
+test('행 제거는 이번 주 내 항목의 삭제(deleting)로만 — 해시가 다르면(사람이 고침) 표시만 떼고 행은 남김', () => {
+  const mine = item();
+  const row = mergeWeekRows([], [mine]).rows[0];
+  assert.deepEqual(mergeWeekRows([row], [{ ...mine, sync_status: 'deleting' }]).rows, []);
+  const edited = { ...row, content: '사람이 고친 문장' };
+  const kept = mergeWeekRows([edited], [{ ...mine, sync_status: 'deleting' }]).rows;
+  assert.equal(kept.length, 1); assert.equal(kept[0].content, '사람이 고친 문장'); assert.doesNotMatch(kept[0].note, /자동#/);
 });
 test('body limit applies even without Content-Length', async () => {
   await assert.rejects(boundedText(new Request('https://test/api', { method: 'POST', body: 'x'.repeat(65537) })), /64KB/);
@@ -96,4 +101,15 @@ test('작업키 충돌 방지(설계 §21 R5) — 기호만 있는 제목은 제
   assert.match(a, /^d-[0-9a-f]{8}$/); assert.match(b, /^d-[0-9a-f]{8}$/); assert.notEqual(a, b);
   assert.equal(dashboardKey(undefined, '현장 미팅'), 'd-현장-미팅');
   assert.equal(dashboardKey('d-keep', '무시'), 'd-keep');
+});
+
+test('화면 결과 색(설계 §21.1 R22) — 반영됨·변화 없음은 성공, 대기·직접 고친 행·충돌은 정보', async () => {
+  const { describeResult } = await import('./result-text');
+  assert.equal(describeResult({ state: 'applied', document_id: 'd' }).tone, 'success');
+  assert.equal(describeResult({ state: 'locked', document_id: 'd' }).tone, 'info');
+  assert.equal(describeResult({ state: 'forbidden', document_id: null }).message?.includes('forbidden'), false, '내부 상태값 노출 금지');
+  assert.equal(describeResult({ status: 'created', item: item({ sync_status: 'applied' }), sync: { state: 'applied', document_id: 'd' } }).tone, 'success');
+  assert.equal(describeResult({ status: 'created', item: item(), sync: { state: 'conflict', document_id: null } }).tone, 'info');
+  assert.equal(describeResult({ status: 'updated', item: item({ sync_status: 'user_edited' }), sync: { state: 'applied', document_id: 'd' } }).tone, 'info');
+  assert.deepEqual(describeResult(null), { message: null, tone: 'success' });
 });

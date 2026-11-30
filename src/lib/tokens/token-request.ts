@@ -26,3 +26,10 @@ export function parseTokenIssue(raw: unknown): TokenIssueInput {
   if (!result.success) throw new ApiError('입력값을 확인해 주세요.');
   return result.data;
 }
+
+/** 토큰 id(경로 값) 검증 */
+export function parseTokenId(raw: unknown): string {
+  const result = z.uuid().safeParse(raw);
+  if (!result.success) throw new ApiError('입력값을 확인해 주세요.');
+  return result.data;
+}

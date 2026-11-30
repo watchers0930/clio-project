@@ -58,15 +58,15 @@ export function AutologSection({ openConfirm, closeConfirm }: Props) {
             <NotebookPen size={20} />
           </div>
           <div className="flex flex-1 flex-col gap-4">
-            <div>
+            <div className="flex flex-col gap-1">
               <h2 className="text-[16px] font-semibold text-foreground">주간업무 자동기록</h2>
-              <p className="mt-1 text-[13px] text-foreground-secondary">
+              <p className="text-[13px] text-foreground-secondary">
                 AI 에게 “주간업무에 올려”라고 하거나 대시보드 ‘오늘 한 일’에 한 줄 적으면, 이번 주 주간업무 문서에 자동으로 반영됩니다.
               </p>
             </div>
             {status === 'loading' && <Spinner />}
             {status === 'error' && (
-              <p className="text-[12px] text-danger">설정을 불러오지 못했습니다. <button type="button" className="underline" onClick={() => void reload()}>다시 시도</button></p>
+              <p className="text-[12px] text-danger">설정을 불러오지 못했습니다. <button type="button" className="p-0 font-medium underline" onClick={() => void reload()}>다시 시도</button></p>
             )}
             {status === 'ready' && settings && (
               <div className="flex flex-col gap-4">

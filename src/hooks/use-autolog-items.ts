@@ -8,19 +8,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiGet, apiMutate } from './csrf-client';
 import { parseItemsPayload } from '@/lib/autolog/client-contract';
-import { summarizeItemResult, syncLine } from '@/lib/autolog/result-text';
-import type { AutologItemView, AutologWeekView, ItemResult, SyncResult } from '@/types/autolog';
+import { describeResult } from '@/lib/autolog/result-text';
+import type { AutologActionResult, AutologItemInput, AutologItemView, AutologWeekView } from '@/types/autolog';
 
-export interface AutologItemInput { date: string; title: string; content?: string; progress?: string; taskKey?: string }
-
-// 실패면 error(화면에 보일 사유), 성공이면 message(서버 결과 상태로 만든 안내 — 반영됨·결재 대기·직접 고친 행 등, 설계 §21 R11)
-export type Result = { error: string | null; message: string | null };
-function describe(data: unknown): string | null {
-  if (!data || typeof data !== 'object') return null;
-  if ('status' in data) return summarizeItemResult(data as ItemResult);
-  if ('state' in data) return syncLine(data as SyncResult);
-  return null;
-}
+const NOTHING: AutologActionResult = { error: null, code: null, message: null, tone: 'success' };
 
 export function useAutologItems(from: string, to: string) {
   const [items, setItems] = useState<AutologItemView[]>([]);
@@ -49,15 +40,16 @@ export function useAutologItems(from: string, to: string) {
 
   // 같은 버튼 연타(재전송)를 막고, 끝나면 목록을 다시 읽는다
   const inflight = useRef(new Set<string>());
-  const run = useCallback(async (key: string, fallback: string, call: () => ReturnType<typeof apiMutate>): Promise<Result> => {
-    if (inflight.current.has(key)) return { error: null, message: null };
+  // 결과는 서버 결과 상태로 만든 문구·색(설계 §21 R11, §21.1 R22) — 실패면 서버 code 도 넘겨 화면이 종류를 가린다(R23)
+  const run = useCallback(async (key: string, fallback: string, call: () => ReturnType<typeof apiMutate>): Promise<AutologActionResult> => {
+    if (inflight.current.has(key)) return NOTHING;
     inflight.current.add(key);
     setBusyKeys(new Set(inflight.current));
     try {
       const res = await call();
-      if (!res.ok) return { error: res.error ?? fallback, message: null };
+      if (!res.ok) return { ...NOTHING, error: res.error ?? fallback, code: res.code ?? null };
       await loadRef.current();
-      return { error: null, message: describe(res.data) };
+      return { ...NOTHING, ...describeResult(res.data) };
     } finally {
       inflight.current.delete(key);
       setBusyKeys(new Set(inflight.current));

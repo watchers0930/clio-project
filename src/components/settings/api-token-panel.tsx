@@ -58,22 +58,23 @@ export function ApiTokenPanel({ openConfirm, closeConfirm }: Props) {
       </div>
 
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim() && !atLimit) setPasswordOpen(true); }}>
-        <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-[12px] text-foreground-secondary">
-          이름
+        <div className="flex min-w-[180px] flex-1 flex-col">
+          <label htmlFor="api-token-name" className="text-[12px] text-foreground-secondary">이름</label>
           <input
+            id="api-token-name"
             value={name}
             maxLength={AUTOLOG_LIMITS.tokenName}
             onChange={(e) => setName(e.target.value)}
             placeholder="예: 회사 노트북 Claude Code"
             className="h-9 rounded-lg border border-border bg-white px-3 text-[13px] text-foreground placeholder:text-foreground-quaternary focus:outline-none focus:ring-2 focus:ring-primary/30"
           />
-        </label>
-        <label className="flex flex-col gap-1 text-[12px] text-foreground-secondary">
-          만료
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-9 rounded-lg border border-border bg-white px-2 text-[13px] text-foreground">
+        </div>
+        <div className="flex flex-col">
+          <label htmlFor="api-token-expiry" className="text-[12px] text-foreground-secondary">만료</label>
+          <select id="api-token-expiry" value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-9 rounded-lg border border-border bg-white px-2 text-[13px] text-foreground">
             {TOKEN_EXPIRY_OPTIONS.map((d) => <option key={d} value={d}>{d}일{d === 90 ? ' (기본)' : ''}</option>)}
           </select>
-        </label>
+        </div>
         <Button type="submit" size="sm" loading={creating} disabled={!name.trim() || atLimit}>발급</Button>
       </form>
       {atLimit && <p className="text-[12px] text-warning">활성 토큰은 {AUTOLOG_LIMITS.activeTokens}개까지입니다. 쓰지 않는 토큰을 폐기한 뒤 발급하세요.</p>}
@@ -81,7 +82,7 @@ export function ApiTokenPanel({ openConfirm, closeConfirm }: Props) {
       {status === 'loading' && <div className="flex justify-center py-4"><Spinner /></div>}
       {status === 'error' && (
         <p className="text-[12px] text-danger">
-          토큰 목록을 불러오지 못했습니다. <button type="button" className="underline" onClick={() => void reload()}>다시 시도</button>
+          토큰 목록을 불러오지 못했습니다. <button type="button" className="p-0 font-medium underline" onClick={() => void reload()}>다시 시도</button>
         </p>
       )}
       {status === 'ready' && tokens.length === 0 && <p className="text-[12px] text-foreground-tertiary">발급한 토큰이 없습니다.</p>}

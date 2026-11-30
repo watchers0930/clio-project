@@ -90,7 +90,7 @@ export function TokenRevealDialog({ token, onClose }: RevealDialogProps) {
     <Modal open={!!token} onClose={copied ? close : () => {}} size="md" title="토큰이 발급되었습니다">
       <div className="flex flex-col gap-4">
         <div className="flex gap-2.5 rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-[12px] leading-relaxed text-foreground-secondary">
-          <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning" />
+          <span className="flex h-5 shrink-0 items-center"><AlertTriangle size={15} className="text-warning" /></span>
           <p>이 창을 닫으면 토큰을 <strong className="text-foreground">다시 볼 수 없습니다</strong>. 지금 복사해 아래 ‘AI 연결 안내’대로 별도 터미널에서 연결하세요. 메신저·메모·문서에 붙여넣지 마세요.</p>
         </div>
         <div className="flex items-start gap-2 rounded-lg border border-border bg-surface-secondary px-3 py-2.5">

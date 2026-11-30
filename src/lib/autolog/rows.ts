@@ -11,17 +11,11 @@ function stamp(row: WorkRow, id: string) {
   return { ...row, note: `${note}${note ? ' ' : ''}[자동#${id.slice(0, 8)}.${rowHash(row)}]` };
 }
 export interface RowResult { id: string; sync_status: SyncStatus; updated_at: string; }
-export const markerPrefixes = (rows: WorkRow[]) => [...new Set(rows.flatMap(r => [...r.note.matchAll(marker)].map(m => m[1])))];
-export function mergeWeekRows(original: WorkRow[], items: AutologItem[], forceIds: string[] = [], existingPrefixes: string[] = []) {
+// 행 제거는 '이번 주 내 항목의 삭제(deleting)'로만 한다. 모르는 표시가 붙은 행(남의·지난주 자동 행을 복사해 온 것 등)은
+// 사람 행으로 보고 건드리지 않는다 — 사람이 쓴 행은 비파괴가 기본(설계 §21.1 R13)
+export function mergeWeekRows(original: WorkRow[], items: AutologItem[], forceIds: string[] = []) {
   const rows = original.map(r => ({ ...r }));
   const results: RowResult[] = [];
-  const known = new Set([...existingPrefixes, ...items.map(i => i.id.slice(0, 8))]);
-  for (let n = rows.length - 1; n >= 0; n--) {
-    const marks = [...rows[n].note.matchAll(marker)];
-    const m = marks[0];
-    // Do not infer orphan deletion from multiple markers in a pasted row.
-    if (marks.length === 1 && !known.has(m[1]) && rowHash(rows[n]) === m[2]) rows.splice(n, 1);
-  }
   for (const item of [...items].sort((a, b) => a.work_date.localeCompare(b.work_date) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))) {
     let index = rows.findIndex(r => [...r.note.matchAll(marker)].some(m => m[1] === item.id.slice(0, 8)));
     const desired: WorkRow = { date: dateLabel(item.work_date), content: itemContent(item), progress: item.progress, note: '' };
@@ -53,6 +47,7 @@ export function mergeWeekRows(original: WorkRow[], items: AutologItem[], forceId
   return { rows, results };
 }
 export function rowsMarkdown(rows: WorkRow[]) {
-  const safe = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
+  // 검색용 표 — 마크다운 링크·이미지 문법도 무력화(R24)
+  const safe = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/([|[\]()])/g, '\\$1').replace(/[\r\n]+/g, ' ');
   return '| 날짜 | 내용 | 진행률 | 비고 |\n| --- | --- | --- | --- |\n' + rows.map(r => `| ${[r.date, r.content, r.progress, r.note].map(safe).join(' | ')} |`).join('\n');
 }

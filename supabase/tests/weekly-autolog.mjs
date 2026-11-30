@@ -150,14 +150,12 @@ await db.query('update autolog_settings set enabled=true where user_id=$1',[owne
 const prior = await one("select (date_trunc('week',now() at time zone 'Asia/Seoul')::date-7)::text as day");
 const copiedId = 'fedcba98-0000-4000-8000-000000000001';
 await db.query('insert into autolog_items(id,user_id,work_date,task_key,title,source) values($1,$2,$3,$4,$5,$6)', [copiedId,owner,prior.day,'copied','지난주 항목','mcp']);
-const markers = async (user, prefixes) => (await one('select autolog_existing_markers($1,$2) as prefixes', [user,prefixes])).prefixes;
-assert.deepEqual(await markers(owner, ['fedcba98','fedcba98','ffffffff','invalid',null]), ['fedcba98']);
-assert.deepEqual(await markers(other, ['fedcba98']), []);
-assert.deepEqual(await markers(owner, []), []);
-await assert.rejects(db.exec(`set role authenticated; select autolog_existing_markers('${owner}',array['fedcba98'])`), e => e.code === '42501');
-await db.exec('reset role');
 await db.query('delete from autolog_items where id=$1', [copiedId]);
-assert.deepEqual(await markers(owner, ['fedcba98']), []);
+// R14: 본문(p_content) 을 넘기지 않으면(null — 사용자가 고른 대상 문서) 본문은 그대로
+const before = await one('select content,input_values from documents where id=$1',[did]);
+const keepRows = (await db.query('select id,updated_at,sync_status from autolog_items where user_id=$1 and work_date between $2::date and $2::date+6',[owner,dates.week])).rows.map(r=>({...r,sync_status:'applied'}));
+assert.equal(await apply({ expectedRows: before.input_values.work_rows, expectedPeriod: before.input_values.report_period, expectedDate: before.input_values.report_date, content: null, results: keepRows }), 'applied');
+assert.equal((await one('select content from documents where id=$1',[did])).content, before.content);
 for (let n=0;n<60;n++) {
   const date = new Date(Date.parse(`${prior.day}T00:00:00Z`) + Math.floor(n/20)*86400000).toISOString().slice(0,10);
   await save({ date, task_key: `week-${n}` });
@@ -197,9 +195,28 @@ assert.ok(weekRows.length >= 2);
 await db.query("update autolog_items set sync_status='pending' where id=$1",[weekRows[0].id]);
 await db.query("update autolog_items set sync_status='applied' where id=$1",[weekRows[1].id]);
 const fresh = (await db.query('select id,updated_at,sync_status from autolog_items where id = any($1)',[[weekRows[0].id,weekRows[1].id]])).rows;
-await db.query('select autolog_defer_items($1,$2,$3,$4)',[owner,dates.week,'approved',JSON.stringify(fresh)]);
+const changedCount = (await one('select autolog_defer_items($1,$2,$3,$4) as n',[owner,dates.week,'approved',JSON.stringify(fresh)])).n;
+assert.equal(changedCount, 1, '바뀐 항목 수만(R15)');
+const again = (await db.query('select id,updated_at,sync_status from autolog_items where id = any($1)',[[weekRows[0].id,weekRows[1].id]])).rows;
+assert.equal((await one('select autolog_defer_items($1,$2,$3,$4) as n',[owner,dates.week,'approved',JSON.stringify(again)])).n, 0, '같은 상태 재요청은 0(알림 반복 방지)');
+// 같은 대기 사유(locked)를 두 번 기록 — 첫 번째만 바뀐 수 1, 두 번째는 0(매일 정리의 반복 알림 방지, R15)
+await db.query("update autolog_items set sync_status='pending',pending_reason=null where id=$1",[weekRows[0].id]);
+const lockedOnce = (await db.query('select id,updated_at,sync_status from autolog_items where id=$1',[weekRows[0].id])).rows;
+assert.equal((await one('select autolog_defer_items($1,$2,$3,$4) as n',[owner,dates.week,'locked',JSON.stringify(lockedOnce)])).n, 1);
+const lockedTwice = (await db.query('select id,updated_at,sync_status from autolog_items where id=$1',[weekRows[0].id])).rows;
+assert.equal((await one('select autolog_defer_items($1,$2,$3,$4) as n',[owner,dates.week,'locked',JSON.stringify(lockedTwice)])).n, 0, '같은 대기 사유 재기록은 0');
+await db.query("update autolog_items set sync_status='dismissed',pending_reason=null where id=$1",[weekRows[0].id]);
 assert.equal((await one('select sync_status from autolog_items where id=$1',[weekRows[0].id])).sync_status,'dismissed');
 assert.equal((await one('select sync_status from autolog_items where id=$1',[weekRows[1].id])).sync_status,'applied');
+// R17: 4주 지난 대기 마감 — pending→dismissed, deleting→삭제(주 잠금 안)
+const old1 = await one("insert into autolog_items(user_id,work_date,task_key,title,source,sync_status) values($1,(now() at time zone 'Asia/Seoul')::date-40,'old-p','오래된 대기','mcp','pending') returning id",[owner]);
+const old2 = await one("insert into autolog_items(user_id,work_date,task_key,title,source,sync_status) values($1,(now() at time zone 'Asia/Seoul')::date-40,'old-d','오래된 삭제','mcp','deleting') returning id",[owner]);
+const expiredN = (await one("select autolog_expire_items($1,(now() at time zone 'Asia/Seoul')::date-28) as n",[[owner]])).n;
+assert.equal(expiredN, 2);
+assert.equal((await one('select sync_status from autolog_items where id=$1',[old1.id])).sync_status,'dismissed');
+assert.equal((await one('select count(*)::int as n from autolog_items where id=$1',[old2.id])).n,0);
+await assert.rejects(db.exec(`set role authenticated; select autolog_expire_items(array['${owner}']::uuid[],now()::date)`), e => e.code === '42501');
+await db.exec('reset role');
 await db.query('delete from documents where id=$1',[did]);
 assert.equal((await ensure()).state,'dismissed');
 assert.equal(await apply(), 'missing');
