@@ -129,13 +129,17 @@ export async function DELETE(
     if (!authUserId) return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
 
     const admin = createAdminSupabaseClient();
-    const { error } = await admin
+    if (!/^[0-9a-f]{32}$/.test(token)) return NextResponse.json({ error: '공유 링크를 찾을 수 없습니다.' }, { status: 404 });
+    const { data: deleted, error } = await admin
       .from('shared_links')
       .delete()
       .eq('token', token)
-      .eq('created_by', authUserId);
+      .eq('created_by', authUserId)
+      .select('id');
 
     if (error) return NextResponse.json({ error: '삭제에 실패했습니다.' }, { status: 500 });
+    // 지운 행이 없으면(남의 링크·이미 해제됨) 성공으로 보이지 않게 404
+    if (!deleted?.length) return NextResponse.json({ error: '공유 링크를 찾을 수 없습니다.' }, { status: 404 });
 
     return NextResponse.json({ success: true });
   } catch (err) {
