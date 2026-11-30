@@ -44,6 +44,8 @@ interface ExternalShareSectionProps {
   result: string | null;
   copied: boolean;
   creating: boolean;
+  /** 새 외부 링크를 만들 수 있는가(작성자·업로더·관리자). false 면 만들기 대신 안내. null=확인 중 */
+  canCreate: boolean | null;
   expiresInDays: string;
   password: string;
   onChangeExpires: (value: string) => void;
@@ -57,6 +59,7 @@ export function ExternalShareSection({
   result,
   copied,
   creating,
+  canCreate,
   expiresInDays,
   password,
   onChangeExpires,
@@ -65,6 +68,13 @@ export function ExternalShareSection({
   onCopyLink,
   onResetResult,
 }: ExternalShareSectionProps) {
+  if (canCreate === false && !result) {
+    return (
+      <p className="px-6 py-5 text-sm text-foreground-secondary">
+        외부 공유 링크는 작성자(파일은 업로더)나 관리자만 만들 수 있습니다. 공유가 필요하면 작성자에게 요청하세요.
+      </p>
+    );
+  }
   if (!result) {
     return (
       <div className="flex flex-col gap-4 px-6 py-5">
@@ -90,7 +100,7 @@ export function ExternalShareSection({
             className="w-full rounded-xl border border-border bg-surface-secondary px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
           />
         </div>
-        <button onClick={onCreateLink} disabled={creating} className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-2 text-[13px] font-medium text-white transition-colors hover:bg-primary-dark disabled:opacity-40">
+        <button onClick={onCreateLink} disabled={creating || canCreate === null} className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-2 text-[13px] font-medium text-white transition-colors hover:bg-primary-dark disabled:opacity-40">
           {creating ? (
             <>
               <Spinner size="sm" variant="white" />
@@ -134,6 +144,8 @@ interface InternalShareSectionProps {
   departments: ShareDepartment[];
   internalShares: InternalShareItem[];
   loadingInternalData: boolean;
+  /** 공유 관리 권한 없음(현황 조회 403) — 목록 대신 안내 */
+  denied: boolean;
   submittingInternalShare: boolean;
   removingShareId: string | null;
   onTargetTypeChange: (value: 'user' | 'department') => void;
@@ -151,6 +163,7 @@ export function InternalShareSection({
   departments,
   internalShares,
   loadingInternalData,
+  denied,
   submittingInternalShare,
   removingShareId,
   onTargetTypeChange,
@@ -159,6 +172,13 @@ export function InternalShareSection({
   onGrantInternalShare,
   onRemoveInternalShare,
 }: InternalShareSectionProps) {
+  if (denied) {
+    return (
+      <p className="px-6 py-5 text-sm text-foreground-secondary">
+        이 대상의 공유를 관리할 권한이 없습니다. 작성자(파일은 업로더)나 관리자에게 요청하세요.
+      </p>
+    );
+  }
   return (
     <div className="flex flex-col gap-5 px-6 py-5">
       <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface-tertiary p-4">

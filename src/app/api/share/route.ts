@@ -4,7 +4,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { getAuthUserId } from '@/lib/auth-helper';
 import { recordAuditEvent } from '@/lib/audit';
-import { canAccessDocument, canAccessFile, getUserRoleInfo } from '@/lib/permissions';
+import { getExternalShareRight } from '@/lib/share/share-rights';
 import { isShareResourceId, isShareResourceType, parseShareCreate } from '@/lib/share/share-request';
 import { createHash, randomBytes } from 'crypto';
 
@@ -63,7 +63,11 @@ export async function GET(request: NextRequest) {
       url: `/share/${l.token}`,
     }));
 
-    return NextResponse.json({ links: result });
+    // 대상을 지정하면 새 링크를 만들 수 있는지도 알려 준다(공유 창이 만들기 대신 안내를 보이게)
+    const canCreate = filtered
+      ? (await getExternalShareRight(resourceType as 'document' | 'file', resourceId!, authUserId)) === 'ok'
+      : undefined;
+    return NextResponse.json({ links: result, canCreate });
   } catch (err) {
     console.error('[share/GET]', err);
     return NextResponse.json({ error: '목록 조회 중 오류가 발생했습니다.' }, { status: 500 });
@@ -89,13 +93,13 @@ export async function POST(request: NextRequest) {
     const { resourceType, resourceId, title, expiresInDays, password } = parsed;
 
     const admin = createAdminSupabaseClient();
-    // 볼 수 있는 대상만 외부 공개 링크로 만들 수 있다 — 링크 조회는 서버 권한으로 본문·다운로드 URL 을 내주므로
+    // 외부 공개는 작성자·업로더·관리자만 — 링크 조회는 서버 권한으로 본문·다운로드 URL 을 내주므로
     // 여기서 막지 않으면 남의 문서·파일 id 만으로 내용을 꺼낼 수 있다. (DB 쓰기는 078 로 서버 전용)
-    const roleInfo = await getUserRoleInfo(supabase, authUserId);
-    const allowed = roleInfo && (resourceType === 'document'
-      ? await canAccessDocument(admin, authUserId, roleInfo.role, roleInfo.department_id, resourceId)
-      : await canAccessFile(admin, authUserId, roleInfo.role, roleInfo.department_id, resourceId));
-    if (!allowed) return NextResponse.json({ error: '공유할 권한이 없습니다.' }, { status: 403 });
+    const right = await getExternalShareRight(resourceType, resourceId, authUserId);
+    if (right === 'missing') return NextResponse.json({ error: '공유할 대상을 찾을 수 없습니다.' }, { status: 404 });
+    if (right !== 'ok') {
+      return NextResponse.json({ error: '외부 링크는 작성자(업로더)나 관리자만 만들 수 있습니다.' }, { status: 403 });
+    }
 
     const token = generateToken();
     const expiresAt = expiresInDays

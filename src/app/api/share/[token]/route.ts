@@ -7,6 +7,8 @@ import { getAuthUserId } from '@/lib/auth-helper';
 import { createHash } from 'crypto';
 import { stripEmbeddedInputs } from '@/lib/documents/embedded-inputs';
 import { recordAuditEvent } from '@/lib/audit';
+import { getExternalShareRight } from '@/lib/share/share-rights';
+import { isShareResourceType } from '@/lib/share/share-request';
 
 function hashPassword(password: string): string {
   return createHash('sha256').update(password + 'clio-salt').digest('hex');
@@ -41,6 +43,12 @@ export async function GET(
     // 만료 확인
     if (link.expires_at && new Date(link.expires_at) < new Date()) {
       return NextResponse.json({ error: '만료된 링크입니다.', expired: true }, { status: 410 });
+    }
+
+    // 만든 사람이 지금도 외부 공개 권한이 있는가(퇴사·비활성·관리자 해제 후엔 기존 링크도 닫힘) — 없는 링크와 구분하지 않는다
+    if (!link.created_by || !isShareResourceType(link.resource_type)
+      || (await getExternalShareRight(link.resource_type, link.resource_id, link.created_by)) !== 'ok') {
+      return NextResponse.json({ error: '존재하지 않는 링크입니다.' }, { status: 404 });
     }
 
     // 비밀번호 확인

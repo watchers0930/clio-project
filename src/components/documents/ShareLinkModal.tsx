@@ -3,15 +3,13 @@
 import { csrfFetch } from '@/hooks/csrf-client';
 import { useEffect, useState } from 'react';
 import { useShareLinks } from '@/hooks/use-share-links';
+import { useInternalShare } from '@/hooks/use-internal-share';
 import { ShareLinkList } from '@/components/documents/share-link-list';
 import {
   ExternalShareSection,
   InternalShareSection,
   ReviewRequestSection,
-  type InternalShareItem,
   type MessageChannel,
-  type ShareDepartment,
-  type ShareUser,
 } from './share-link-modal-sections';
 
 interface ShareLinkModalProps {
@@ -35,30 +33,20 @@ export function ShareLinkModal({
   const [creating, setCreating] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [targetType, setTargetType] = useState<'user' | 'department'>('user');
-  const [selectedUserId, setSelectedUserId] = useState('');
-  const [selectedDepartmentId, setSelectedDepartmentId] = useState('');
-  const [users, setUsers] = useState<ShareUser[]>([]);
-  const [departments, setDepartments] = useState<ShareDepartment[]>([]);
-  const [internalShares, setInternalShares] = useState<InternalShareItem[]>([]);
   const [loadingInternalData, setLoadingInternalData] = useState(false);
-  const [submittingInternalShare, setSubmittingInternalShare] = useState(false);
-  const [removingShareId, setRemovingShareId] = useState<string | null>(null);
   const [channels, setChannels] = useState<MessageChannel[]>([]);
   const [selectedChannelId, setSelectedChannelId] = useState('');
   const [reviewMessage, setReviewMessage] = useState('');
   const [sendingReviewRequest, setSendingReviewRequest] = useState(false);
   // 이 문서로 만든 외부 공유 링크 목록·해제(유출된 링크를 끊을 수 있게)
   const shareLinks = useShareLinks(resourceType, resourceId);
+  const internal = useInternalShare(resourceType, resourceId);
 
   useEffect(() => {
     setShareMode('external');
     setResult(null);
     setPassword('');
     setCopied(false);
-    setTargetType('user');
-    setSelectedUserId('');
-    setSelectedDepartmentId('');
     setSelectedChannelId('');
     setReviewMessage(
       resourceType === 'file'
@@ -67,64 +55,22 @@ export function ShareLinkModal({
     );
   }, [resourceId, resourceTitle, resourceType]);
 
+  // 검토 요청 채널 — 내부 공유 조회(권한 없으면 403)와 따로 불러와 서로의 실패가 번지지 않게
   useEffect(() => {
     let cancelled = false;
-
-    const loadShareSupportData = async () => {
-      setLoadingInternalData(true);
-
+    setLoadingInternalData(true);
+    void (async () => {
       try {
-        const channelsRes = await fetch('/api/messages/channels');
-        const channelsData = await channelsRes.json();
-
-        let usersData = { success: true, data: [] as ShareUser[] };
-        let departmentsData = { success: true, data: [] as ShareDepartment[] };
-        let sharesData = { success: true, data: [] as InternalShareItem[] };
-
-        if (supportsInternalShare) {
-          const [usersRes, departmentsRes, sharesRes] = await Promise.all([
-            fetch('/api/users'),
-            fetch('/api/departments'),
-            fetch(resourceType === 'file' ? `/api/files/${resourceId}/share` : `/api/documents/${resourceId}/share`),
-          ]);
-
-          [usersData, departmentsData, sharesData] = await Promise.all([
-            usersRes.json(),
-            departmentsRes.json(),
-            sharesRes.json(),
-          ]);
-        }
-
-        if (cancelled) return;
-
-        if (!usersData.success || !departmentsData.success || !sharesData.success || !channelsData.success) {
-          throw new Error('내부 공유 정보를 불러오지 못했습니다.');
-        }
-
-        setUsers(usersData.data ?? []);
-        setDepartments(departmentsData.data ?? []);
-        setInternalShares(sharesData.data ?? []);
-        setChannels(channelsData.data ?? []);
+        const channelsData = await (await fetch('/api/messages/channels')).json();
+        if (!cancelled) setChannels(channelsData.success ? channelsData.data ?? [] : []);
       } catch {
-        if (!cancelled) {
-          setUsers([]);
-          setDepartments([]);
-          setInternalShares([]);
-          setChannels([]);
-        }
+        if (!cancelled) setChannels([]);
       } finally {
-        if (!cancelled) {
-          setLoadingInternalData(false);
-        }
+        if (!cancelled) setLoadingInternalData(false);
       }
-    };
-
-    void loadShareSupportData();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [resourceId, resourceType, supportsInternalShare]);
+    })();
+    return () => { cancelled = true; };
+  }, [resourceId]);
 
   const createLink = async () => {
     if (creating) return;
@@ -163,72 +109,6 @@ export function ShareLinkModal({
     await navigator.clipboard.writeText(result);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  };
-
-  const grantInternalShare = async () => {
-    if (!supportsInternalShare || submittingInternalShare) return;
-
-    const payload =
-      targetType === 'user'
-        ? { userId: selectedUserId }
-        : { departmentId: selectedDepartmentId };
-
-    if (!payload.userId && !payload.departmentId) {
-      alert(targetType === 'user' ? '공유할 사용자를 선택하세요.' : '공유할 부서를 선택하세요.');
-      return;
-    }
-
-    setSubmittingInternalShare(true);
-    try {
-      const res = await csrfFetch(resourceType === 'file' ? `/api/files/${resourceId}/share` : `/api/documents/${resourceId}/share`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, permission: 'read' }),
-      });
-      const data = await res.json();
-
-      if (!data.success) {
-        alert(data.error ?? '내부 공유 실패');
-        return;
-      }
-
-      const refreshRes = await fetch(resourceType === 'file' ? `/api/files/${resourceId}/share` : `/api/documents/${resourceId}/share`);
-      const refreshData = await refreshRes.json();
-      if (refreshData.success) {
-        setInternalShares(refreshData.data ?? []);
-      }
-
-      setSelectedUserId('');
-      setSelectedDepartmentId('');
-    } catch {
-      alert('내부 공유 중 오류가 발생했습니다.');
-    } finally {
-      setSubmittingInternalShare(false);
-    }
-  };
-
-  const removeInternalShare = async (permissionId: string) => {
-    if (!supportsInternalShare || removingShareId) return;
-
-    setRemovingShareId(permissionId);
-    try {
-      const res = await csrfFetch(
-        `${resourceType === 'file' ? `/api/files/${resourceId}/share` : `/api/documents/${resourceId}/share`}?permissionId=${permissionId}`,
-        { method: 'DELETE' }
-      );
-      const data = await res.json();
-
-      if (!data.success) {
-        alert(data.error ?? '공유 해제 실패');
-        return;
-      }
-
-      setInternalShares((prev) => prev.filter((item) => item.id !== permissionId));
-    } catch {
-      alert('공유 해제 중 오류가 발생했습니다.');
-    } finally {
-      setRemovingShareId(null);
-    }
   };
 
   const sendReviewRequest = async () => {
@@ -332,20 +212,21 @@ export function ShareLinkModal({
 
         {shareMode === 'internal' && supportsInternalShare ? (
           <InternalShareSection
-            targetType={targetType}
-            selectedUserId={selectedUserId}
-            selectedDepartmentId={selectedDepartmentId}
-            users={users}
-            departments={departments}
-            internalShares={internalShares}
-            loadingInternalData={loadingInternalData}
-            submittingInternalShare={submittingInternalShare}
-            removingShareId={removingShareId}
-            onTargetTypeChange={setTargetType}
-            onSelectedUserChange={setSelectedUserId}
-            onSelectedDepartmentChange={setSelectedDepartmentId}
-            onGrantInternalShare={grantInternalShare}
-            onRemoveInternalShare={removeInternalShare}
+            targetType={internal.targetType}
+            selectedUserId={internal.selectedUserId}
+            selectedDepartmentId={internal.selectedDepartmentId}
+            users={internal.users}
+            departments={internal.departments}
+            internalShares={internal.internalShares}
+            loadingInternalData={internal.loading}
+            denied={internal.denied}
+            submittingInternalShare={internal.submitting}
+            removingShareId={internal.removingShareId}
+            onTargetTypeChange={internal.setTargetType}
+            onSelectedUserChange={internal.setSelectedUserId}
+            onSelectedDepartmentChange={internal.setSelectedDepartmentId}
+            onGrantInternalShare={internal.grant}
+            onRemoveInternalShare={internal.remove}
           />
         ) : shareMode === 'review' ? (
           <ReviewRequestSection
@@ -367,6 +248,7 @@ export function ShareLinkModal({
             result={result}
             copied={copied}
             creating={creating}
+            canCreate={shareLinks.canCreate}
             expiresInDays={expiresInDays}
             password={password}
             onChangeExpires={setExpiresInDays}
