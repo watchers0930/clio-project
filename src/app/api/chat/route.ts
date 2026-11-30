@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -37,6 +38,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:chat', internal: false }, async () => {
   try {
     const { message, history = [], fileIds } = await request.json();
 
@@ -150,7 +152,7 @@ export async function POST(request: NextRequest) {
         : `당신은 CLIO 문서관리 시스템의 AI 어시스턴트입니다. 관련 문서 내용을 찾지 못했지만 아래 파일 목록 정보를 바탕으로 답변할 수 있습니다.\n\n[등록된 파일 목록]\n${fileListContext}`;
 
     // 7. GPT-4o-mini 호출
-    const openai = new OpenAI({ apiKey });
+    const openai = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
     const messages = [
       { role: 'system' as const, content: systemPrompt },
       ...safeHistory(history),
@@ -168,7 +170,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ answer, sourceFileIds });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[chat]', err);
     return NextResponse.json({ error: '답변 생성 중 오류가 발생했습니다.' }, { status: 500 });
   }
+  });
 }

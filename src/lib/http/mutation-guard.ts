@@ -43,7 +43,10 @@ export async function withMutation(request: NextRequest) {
       .maybeSingle();
     if (error) return denied(fail("사용자 확인에 실패했습니다.", 503));
     if (!user?.is_active)
-      return denied(fail("활성 사용자만 요청할 수 있습니다.", 403));
+      return denied(NextResponse.json(
+        { success: false, error: "활성 사용자만 요청할 수 있습니다.", code: "actor_inactive" },
+        { status: 403 },
+      ));
     return { ...auth, admin: createAdminSupabaseClient() };
   } catch (error) {
     return denied(errorResponse(error));
@@ -83,5 +86,5 @@ export async function withMutationOrInternal(request: NextRequest) {
     return { error: null, internal: true as const };
   const mutation = await withMutation(request);
   if (mutation.error) return { error: mutation.error, internal: false as const };
-  return { error: null, internal: false as const };
+  return { ...mutation, internal: false as const };
 }

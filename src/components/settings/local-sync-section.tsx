@@ -3,6 +3,8 @@
 import { FolderOpen, RefreshCw, Unlink, AlertCircle, CheckCircle2, Loader2, HardDrive } from 'lucide-react';
 import { useLocalFileSync } from '@/hooks/useLocalFileSync';
 
+const MAX_FAILURES_SHOWN = 5; // 실패 목록은 앞 5개만 표시하고 나머지는 개수로 안내
+
 function formatDate(d: Date | null) {
   if (!d) return '없음';
   return d.toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -53,6 +55,23 @@ export function LocalSyncSection() {
           {/* 상태 뱃지 */}
           <StatusBadge status={state.status} />
         </div>
+
+        {/* 인덱싱하지 못한 파일 (부분 실패) */}
+        {state.status !== 'syncing' && state.failures.length > 0 && (
+          <div role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            <p className="font-medium">{state.failures.length}개 파일은 인덱싱하지 못했습니다.</p>
+            <ul className="mt-1.5 space-y-0.5">
+              {state.failures.slice(0, MAX_FAILURES_SHOWN).map((f, i) => (
+                <li key={`${f.name}-${i}`} className="truncate">
+                  <span className="font-medium">{f.name}</span> — {f.reason}
+                </li>
+              ))}
+            </ul>
+            {state.failures.length > MAX_FAILURES_SHOWN && (
+              <p className="mt-1 text-amber-700">외 {state.failures.length - MAX_FAILURES_SHOWN}개</p>
+            )}
+          </div>
+        )}
 
         {/* 진행 바 */}
         {state.status === 'syncing' && state.progress && (

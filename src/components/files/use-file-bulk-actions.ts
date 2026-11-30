@@ -4,6 +4,7 @@
 import { useCallback, useState } from 'react';
 import type { useToast } from '@/components/ui/toast';
 import { csrfFetch } from '@/hooks/csrf-client';
+import { readDeleteError, summarizeDeleteFailures } from '@/lib/documents/delete-error-message';
 import type { FileItem } from './types';
 
 interface UseFileBulkActionsParams {
@@ -38,8 +39,7 @@ export function useFileBulkActions({ files, loadAssets, selectedIds, setSelected
           return next;
         });
       } else {
-        const data = await res.json().then((d) => d as { error?: string } | null, () => null);
-        toast.error(data?.error ?? '파일 삭제에 실패했습니다.');
+        toast.error(await readDeleteError(res, '파일 삭제에 실패했습니다.'));
       }
     } catch {
       toast.error('파일 삭제 중 오류가 발생했습니다.');
@@ -49,20 +49,19 @@ export function useFileBulkActions({ files, loadAssets, selectedIds, setSelected
 
   const doBulkDelete = async () => {
     const targets = files.filter((file) => selectedIds.has(file.id));
-    const results = await Promise.allSettled(
-      targets.map(async (file) => ({ file, res: await deleteAsset(file) }))
-    );
-
-    const deletedIds = new Set<string>();
-    let failedCount = 0;
-
-    results.forEach((result) => {
-      if (result.status === 'fulfilled' && result.value.res.ok) {
-        deletedIds.add(result.value.file.id);
-      } else {
-        failedCount += 1;
+    // 건별로 성공·실패 사유를 모아 사유별로 묶어 안내한다
+    const results = await Promise.all(targets.map(async (file) => {
+      try {
+        const res = await deleteAsset(file);
+        if (res.ok) return { id: file.id, error: null };
+        return { id: file.id, error: await readDeleteError(res, '파일 삭제에 실패했습니다.') };
+      } catch {
+        return { id: file.id, error: '네트워크 오류로 삭제하지 못했습니다.' };
       }
-    });
+    }));
+
+    const deletedIds = new Set(results.filter((r) => r.error === null).map((r) => r.id));
+    const failedErrors = results.flatMap((r) => (r.error === null ? [] : [r.error]));
 
     await loadAssets();
     setSelectedIds((prev) => {
@@ -72,8 +71,9 @@ export function useFileBulkActions({ files, loadAssets, selectedIds, setSelected
     });
     setBulkConfirmOpen(false);
 
-    if (failedCount > 0) {
-      toast.error(`${deletedIds.size}개 삭제, ${failedCount}개 실패`);
+    if (failedErrors.length > 0) {
+      const prefix = deletedIds.size > 0 ? `${deletedIds.size}개 삭제. ` : '';
+      toast.error(`${prefix}${summarizeDeleteFailures(failedErrors, '항목을')}`);
       return;
     }
 

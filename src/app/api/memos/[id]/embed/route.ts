@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
 /**
  * POST /api/memos/[id]/embed
  * 메모 임베딩 생성·갱신 (fire-and-forget 용도)
@@ -34,6 +35,7 @@ export async function POST(
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(_request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:embedding', internal: false }, async () => {
   try {
     const { id } = await params;
 
@@ -90,7 +92,9 @@ export async function POST(
 
     return NextResponse.json({ success: true });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[embed/POST] error:', err);
     return NextResponse.json({ success: false, error: '서버 오류' }, { status: 500 });
   }
+  });
 }

@@ -1,3 +1,5 @@
+import { enforceAiLimit } from '@/lib/http/rate-limit';
+import { ApiError, errorResponse } from '@/lib/http/api-error';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -31,8 +33,9 @@ export async function POST(
     if (file.uploaded_by !== authUserId) return NextResponse.json({ error: '권한이 없습니다.' }, { status: 403 });
     if (!file.storage_path) return NextResponse.json({ error: '파일 데이터가 없습니다.' }, { status: 400 });
 
-    // 기존 청크 삭제 후 status 초기화
-    await admin.from('file_chunks').delete().eq('file_id', fileId);
+    await enforceAiLimit(admin, authUserId, 'ai:reprocess');
+
+    // 기존 검색 청크는 새 색인 교체가 성공할 때까지 보존
     await admin.from('files').update({ status: 'processing' }).eq('id', fileId);
 
     // 응답 후 처리 (after로 Vercel 함수 종료 후에도 실행 보장)
@@ -42,7 +45,7 @@ export async function POST(
       try {
         await fetch(`${baseUrl}/api/files/process`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': secret },
+          headers: { 'Content-Type': 'application/json', 'X-Internal-Secret': secret, 'X-AI-Reprocess': '1', 'X-AI-Actor': authUserId },
           body: JSON.stringify({ fileId }),
         });
       } catch (e) {
@@ -52,6 +55,7 @@ export async function POST(
 
     return NextResponse.json({ success: true });
   } catch (err) {
+    if (err instanceof ApiError) return errorResponse(err);
     console.error('[reprocess] error:', err);
     return NextResponse.json({ error: '재처리 중 오류가 발생했습니다.' }, { status: 500 });
   }

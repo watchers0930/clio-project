@@ -2,6 +2,7 @@
 
 // 파일 재처리(단건·선택·일괄 모드) 요청과 진행 상태 폴링
 import { csrfFetch } from '@/hooks/csrf-client';
+import { AI_BULK_FILES } from '@/lib/http/rate-limit-config';
 import { useRef, useState } from 'react';
 import type { useToast } from '@/components/ui/toast';
 import type { FileItem } from './types';
@@ -45,12 +46,14 @@ interface UseFileReprocessParams {
 export function useFileReprocess({ files, setFiles, selectedIds, toast }: UseFileReprocessParams) {
   const [bulkProgress, setBulkProgress] = useState<{ total: number; done: number; failed: number } | null>(null);
   const bulkIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const selectedReprocessingRef = useRef(false);
 
   const handleReprocess = async (file: FileItem) => {
     try {
       const res = await csrfFetch(`/api/files/${file.id}/reprocess`, { method: 'POST' });
       if (!res.ok) {
-        toast.error('재처리 요청에 실패했습니다.');
+        const j = await res.json().catch(() => null) as { error?: string } | null;
+        toast.error(j?.error ?? '재처리 요청에 실패했습니다.');
         return;
       }
       toast.success(`"${file.name}" 재처리 시작`);
@@ -88,7 +91,10 @@ export function useFileReprocess({ files, setFiles, selectedIds, toast }: UseFil
     }
   };
 
+  // 서버가 요청당 AI_BULK_FILES(50)개까지만 받으므로 묶음으로 나눠 순차 요청한다.
+  // 묶음 하나라도 거절(한도 초과 429 등)되면 남은 묶음도 같은 사유로 거절되므로 중단한다.
   const handleBulkReprocess = async () => {
+    if (selectedReprocessingRef.current) return; // 중복 클릭으로 같은 묶음을 두 번 보내지 않음
     const targetIds = files
       .filter((file) => selectedIds.has(file.id) && file.sourceType !== 'document' && file.isOwner)
       .map((file) => file.id);
@@ -98,21 +104,42 @@ export function useFileReprocess({ files, setFiles, selectedIds, toast }: UseFil
       return;
     }
 
+    selectedReprocessingRef.current = true;
+    const acceptedIds = new Set<string>();
+    let sent = 0;
+    let stopReason: string | null = null;
     try {
-      const res = await csrfFetch('/api/files/bulk-reprocess', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'selected', fileIds: targetIds }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast.error(data.error ?? '선택 재처리에 실패했습니다.');
-        return;
+      for (let i = 0; i < targetIds.length; i += AI_BULK_FILES) {
+        const chunk = targetIds.slice(i, i + AI_BULK_FILES);
+        try {
+          const res = await csrfFetch('/api/files/bulk-reprocess', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'selected', fileIds: chunk }),
+          });
+          const data = await res.json().catch(() => ({})) as { error?: string; fileIds?: string[] };
+          if (!res.ok) { stopReason = data.error ?? '선택 재처리에 실패했습니다.'; break; }
+          // 서버가 실제로 재처리를 시작한 파일만 처리중으로 표시(원본 없는 파일 등은 제외됨)
+          (data.fileIds ?? []).forEach((id) => acceptedIds.add(id));
+        } catch {
+          stopReason = '선택 재처리 중 오류가 발생했습니다.';
+          break;
+        }
+        sent += chunk.length;
       }
-      setFiles((prev) => prev.map((file) => targetIds.includes(file.id) ? { ...file, status: '처리중' } : file));
-      toast.success(`${data.reprocessed ?? targetIds.length}개 파일 재처리 시작`);
-    } catch {
-      toast.error('선택 재처리 중 오류가 발생했습니다.');
+    } finally {
+      selectedReprocessingRef.current = false;
+    }
+
+    if (acceptedIds.size > 0) {
+      setFiles((prev) => prev.map((file) => acceptedIds.has(file.id) ? { ...file, status: '처리중' } : file));
+      toast.success(`${acceptedIds.size}개 파일 재처리 시작`);
+    }
+    const notSent = targetIds.length - sent;
+    if (stopReason) {
+      toast.error(sent > 0 ? `${stopReason} (남은 ${notSent}개는 요청하지 못했습니다)` : stopReason);
+    } else if (acceptedIds.size === 0) {
+      toast.error('재처리할 수 있는 원본 파일이 없습니다.');
     }
   };
 

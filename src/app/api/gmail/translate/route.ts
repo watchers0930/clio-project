@@ -1,8 +1,10 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
-import { translateText, TRANSLATE_LANGS, MAX_TRANSLATE_LENGTH } from '@/lib/ai/translate';
+import { TRANSLATE_LANGS, MAX_TRANSLATE_LENGTH } from '@/lib/ai/translate';
+import { translateText } from '@/lib/ai/translate-service';
 
 export const maxDuration = 60;
 
@@ -12,6 +14,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:translation', internal: false }, async () => {
   try {
     const supabase = await createServerSupabaseClient();
     if (!supabase) return NextResponse.json({ error: 'DB 미설정' }, { status: 503 });
@@ -37,9 +40,11 @@ export async function POST(request: NextRequest) {
       { headers: { 'Cache-Control': 'no-store, max-age=0' } },
     );
   } catch (err) {
+    assertAiBudgetAvailable(err);
     const message = err instanceof Error ? err.message : '번역에 실패했습니다.';
     console.error('[gmail/translate] error:', message);
     const status = message.includes('설정') ? 503 : 500;
     return NextResponse.json({ error: message }, { status });
   }
+  });
 }

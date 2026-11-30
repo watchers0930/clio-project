@@ -1,3 +1,4 @@
+import { runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -18,6 +19,7 @@ export async function POST(
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:ocr', internal: false }, async () => {
   const { id } = await params;
 
   if (!UUID_RE.test(id)) {
@@ -178,5 +180,6 @@ export async function POST(
     signedUrl: signedData.signedUrl,
     fileName: uploadFileName,
     notFound: result.notFound.length > 0 ? result.notFound : undefined,
+  });
   });
 }

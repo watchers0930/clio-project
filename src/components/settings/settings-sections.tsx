@@ -62,6 +62,9 @@ interface UsersSectionProps {
   onSetPendingDept: (userId: string, departmentId: string | null) => void;
   onSetPendingRole: (userId: string, role: string) => void;
   onSaveUserChanges: (userId: string) => void;
+  /** 목록 상태 — 불러오는 중·실패를 실제 빈 목록과 구분한다 */
+  status: 'loading' | 'error' | 'ready';
+  onRetry: () => void;
 }
 
 export function UsersSection({
@@ -74,6 +77,8 @@ export function UsersSection({
   onSetPendingDept,
   onSetPendingRole,
   onSaveUserChanges,
+  status,
+  onRetry,
 }: UsersSectionProps) {
   return (
     <div className="bg-card rounded-2xl border border-border overflow-hidden">
@@ -98,7 +103,18 @@ export function UsersSection({
           </tr>
         </thead>
         <tbody>
-          {users.map((user) => {
+          {status !== 'ready' || users.length === 0 ? (
+            <tr>
+              <td colSpan={5} className="px-6 py-10 text-center text-sm text-muted">
+                {status === 'loading' ? '사용자 목록을 불러오는 중입니다…' : status === 'error' ? (
+                  <span className="inline-flex items-center gap-3">
+                    사용자 목록을 불러오지 못했습니다.
+                    <button type="button" onClick={onRetry} className="rounded-lg border border-border px-3 py-1.5 text-foreground hover:bg-page-bg">다시 시도</button>
+                  </span>
+                ) : '등록된 사용자가 없습니다.'}
+              </td>
+            </tr>
+          ) : users.map((user) => {
             const pending = pendingChanges[user.id];
             const hasPending = !!pending;
             const displayDept = pending?.department_id !== undefined ? (pending.department_id ?? '') : (user.department_id ?? '');

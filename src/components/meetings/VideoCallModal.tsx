@@ -36,7 +36,7 @@ export function VideoCallModal({ isOpen, roomUrl, token, onClose }: VideoCallMod
   const beautyRef = useRef<BeautyProcessor | null>(null);
   const camIdRef = useRef<string | undefined>(undefined);
   const speechRef = useRef<SpeechCaptioner | null>(null);
-  const { captions, pushFinal, clear } = useLiveCaptions(targetLang);
+  const { captions, translateError, pushFinal, clear } = useLiveCaptions(targetLang);
 
   const admitGuest = (id: string) => callRef.current?.updateWaitingParticipant(id, { grantRequestedAccess: true });
   const denyGuest = (id: string) => callRef.current?.updateWaitingParticipant(id, { grantRequestedAccess: false });
@@ -218,7 +218,7 @@ export function VideoCallModal({ isOpen, roomUrl, token, onClose }: VideoCallMod
 
         <div ref={containerRef} className="h-full w-full" />
         <WaitingRoomBanner knockers={knockers} onAdmit={admitGuest} onDeny={denyGuest} />
-        <CaptionOverlay captions={captions} enabled={captionsOn} />
+        <CaptionOverlay captions={captions} enabled={captionsOn} translateError={translateError} />
       </div>
     </div>
   );

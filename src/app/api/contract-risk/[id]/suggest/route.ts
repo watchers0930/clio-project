@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
@@ -15,7 +16,7 @@ function getOpenAI() {
   if (!apiKey) {
     throw new Error('OPENAI_API_KEY가 설정되지 않았습니다.');
   }
-  return new OpenAI({ apiKey });
+  return new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
 }
 
 const SYSTEM_PROMPT = `당신은 한국 IT 계약 분야의 법률 검토 전문가입니다.
@@ -81,6 +82,7 @@ export async function POST(
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:contract', internal: false }, async () => {
   const { id } = await params;
 
   if (!process.env.OPENAI_API_KEY) {
@@ -105,6 +107,7 @@ export async function POST(
   try {
     body = await request.json() as SuggestRequest;
   } catch {
+    assertAiBudgetAvailable();
     return NextResponse.json({ error: 'INVALID_REQUEST', message: '요청 형식이 올바르지 않습니다.' }, { status: 400 });
   }
 
@@ -194,4 +197,5 @@ export async function POST(
   }
 
   return NextResponse.json({ suggestions, errors: errors.length > 0 ? errors : undefined });
+  });
 }

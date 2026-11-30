@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable } from '@/lib/http/ai-budget-context';
 import { embedLeaveInputs, linkGeneratedLeave, LeaveDocumentLinkError } from '@/lib/leave/leave-document';
 import { checkRowStoragePath, filesBucket } from '@/lib/storage/files-bucket';
 import { isLeaveApplicationTemplateName } from '@/lib/templates/leave-application';
@@ -82,6 +83,7 @@ export async function loadUserGenerationContext(supabase: SupabaseClient, authUs
       const { data: sigBlob } = await adminClient.storage.from('files').download(signaturePath);
       if (sigBlob) signatureBuffer = Buffer.from(await sigBlob.arrayBuffer());
     } catch (e) {
+      assertAiBudgetAvailable(e);
       console.error('[generate] signature download error:', e);
     }
   }
@@ -144,6 +146,7 @@ export async function loadSourceChunks(supabase: SupabaseClient, sourceFileIds?:
       if (text.trim()) sourceChunks.push(text.slice(0, 8000));
       else console.warn(`[loadSourceChunks] ${sf.name}: extracted text is empty`);
     } catch (e) {
+      assertAiBudgetAvailable(e);
       console.error(`[loadSourceChunks] ${sf.name}: extract error`, e);
     }
   }
@@ -226,6 +229,7 @@ export async function loadTemplateContext(
           if ((ext === 'docx' || ext === 'dotx') && resolvedFormat === 'hwpx') resolvedFormat = 'docx';
         }
       } catch (e) {
+        assertAiBudgetAvailable(e);
         console.error('[generate] extract template:', e);
       }
     }
@@ -363,11 +367,11 @@ export async function persistCompletedRender(params: {
   // storage_path 는 사용자 세션 쓰기가 막혀 있어(054) 인증 확인을 마친 서버가 service role 로 넣는다 — created_by 는 인증 사용자 그대로
   const { data: newDoc, error: insertErr } = await createAdminSupabaseClient().from('documents').insert(payload).select().single();
   if (insertErr) throw new Error(insertErr.message);
-  if (newDoc) scheduleDocumentEmbedding(newDoc.id); // 검색 벡터 — 응답 후 생성
+  if (newDoc) scheduleDocumentEmbedding(newDoc.id, authUserId); // 검색 벡터 — 응답 후 생성
 
   if (newDoc && params.templateName) {
     try { await linkGeneratedLeave(authUserId,newDoc.id,params.templateName,params.leaveInputs ?? {}); }
-    catch(error) { throw new LeaveDocumentLinkError(newDoc.id,error); }
+    catch(error) { assertAiBudgetAvailable(error); throw new LeaveDocumentLinkError(newDoc.id,error); }
   }
 
   await supabase.from('audit_logs').insert({

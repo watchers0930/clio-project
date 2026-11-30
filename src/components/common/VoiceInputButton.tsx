@@ -159,9 +159,12 @@ export function VoiceInputButton({ onTranscript, className, disabled, multiline 
         formData.append('file', blob, `voice.${ext}`);
 
         const res = await csrfFetch('/api/transcribe', { method: 'POST', body: formData });
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
 
-        if (data.success && data.data?.transcript) {
+        if (!data?.success) {
+          // 한도 초과 등 서버 사유를 안내한다(성공했지만 인식 결과가 비면 조용히 둔다)
+          setError(data?.error ?? '음성 변환에 실패했습니다. 다시 시도해 주세요.');
+        } else if (data.data?.transcript) {
           const raw: string = data.data.transcript;
           // Whisper 환각(유튜브 아웃트로 문구)이면 버린다
           if (isHallucination(raw)) {

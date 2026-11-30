@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch } from '@/lib/http/ai-budget-context';
 /**
  * AI 계좌 추출 유틸 (대량이체)
  * 납부서/청구서/세금계산서/거래명세서에서 입금 계좌·금액·적요를 추출한다.
@@ -6,7 +7,7 @@
  * - 텍스트 문서: 추출된 텍스트로 추출
  */
 import { generateText } from 'ai';
-import { openai } from '@ai-sdk/openai';
+import { openai } from '@/lib/ai/budgeted-models';
 import { getBankName, normalizeBankToCode } from './bank-codes';
 
 const MAX_CHARS = 12000;
@@ -107,6 +108,7 @@ function parseJson(responseText: string): Record<string, unknown> | null {
     const cleaned = responseText.replace(/```json\n?|```/g, '').trim();
     return JSON.parse(cleaned) as Record<string, unknown>;
   } catch {
+    assertAiBudgetAvailable();
     return null;
   }
 }
@@ -116,7 +118,7 @@ export async function extractAccountsFromText(text: string): Promise<AccountExtr
   const truncated = (text ?? '').slice(0, MAX_CHARS);
   if (!truncated.trim()) return EMPTY;
   try {
-    const { text: res } = await generateText({
+    const { text: res } = await generateText({ maxRetries: 0,
       model: openai('gpt-4o'),
       system: INSTRUCTION,
       prompt: `다음 문서에서 입금 계좌 정보를 추출하세요:\n\n${truncated}`,
@@ -126,6 +128,7 @@ export async function extractAccountsFromText(text: string): Promise<AccountExtr
     const parsed = parseJson(res);
     return parsed ? normalizeResult(parsed) : EMPTY;
   } catch {
+    assertAiBudgetAvailable();
     return EMPTY;
   }
 }
@@ -137,7 +140,7 @@ export async function extractAccountsFromPdf(buffer: ArrayBuffer, mimeType: stri
 
   try {
     const OpenAI = (await import('openai')).default;
-    const client = new OpenAI({ apiKey });
+    const client = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
     const base64 = Buffer.from(buffer).toString('base64');
     const isPdf = mimeType === 'application/pdf' || !mimeType.startsWith('image/');
 
@@ -153,6 +156,7 @@ export async function extractAccountsFromPdf(buffer: ArrayBuffer, mimeType: stri
     const parsed = parseJson(response.output_text ?? '');
     return parsed ? normalizeResult(parsed) : EMPTY;
   } catch {
+    assertAiBudgetAvailable();
     return EMPTY;
   }
 }

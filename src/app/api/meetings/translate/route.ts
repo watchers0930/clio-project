@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:translation', internal: false }, async () => {
   try {
     const supabase = await createServerSupabaseClient();
     if (!supabase) return NextResponse.json({ success: false, error: 'DB 미설정' }, { status: 503 });
@@ -42,7 +44,7 @@ export async function POST(request: NextRequest) {
     const targetName = LANG_NAMES[targetLang];
     if (!targetName) return NextResponse.json({ success: false, error: '지원하지 않는 언어' }, { status: 400 });
 
-    const openai = new OpenAI({ apiKey });
+    const openai = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
     const completion = await openai.chat.completions.create({
       model: 'gpt-4o-mini',
       temperature: 0,
@@ -65,7 +67,9 @@ export async function POST(request: NextRequest) {
       { headers: { 'Cache-Control': 'no-store, max-age=0' } },
     );
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[meetings/translate/POST]', err instanceof Error ? err.message : 'unknown');
     return NextResponse.json({ success: false, error: '번역 실패' }, { status: 500 });
   }
+  });
 }

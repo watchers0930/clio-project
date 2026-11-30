@@ -1,7 +1,7 @@
 'use client';
 
 import { csrfFetch } from './csrf-client';
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import {
   saveDirectoryHandle,
   loadDirectoryHandle,
@@ -22,6 +22,12 @@ export interface SyncProgress {
   currentFileName: string;
 }
 
+// 인덱싱하지 못한 파일과 서버가 알려준 사유
+export interface SyncFailure {
+  name: string;
+  reason: string;
+}
+
 export interface LocalSyncState {
   status: SyncStatus;
   folderName: string | null;
@@ -29,7 +35,13 @@ export interface LocalSyncState {
   indexedCount: number;
   progress: SyncProgress | null;
   errorMessage: string | null;
+  failures: SyncFailure[];
 }
+
+// 남은 파일도 모두 같은 사유로 거절되는 응답 — 인증 만료(401)·권한/CSRF(403)·한도 초과(429)·일시 장애(503)
+const ABORT_STATUSES = new Set([401, 403, 429, 503]);
+// 같은 내용이면 다시 보내도 같은 결과인 응답 — 형식 오류(400)·용량 초과(413)·텍스트 추출 불가(422)
+const DETERMINISTIC_STATUSES = new Set([400, 413, 422]);
 
 interface ElectronAPI {
   isElectron: boolean;
@@ -61,6 +73,7 @@ const INITIAL_STATE: LocalSyncState = {
   indexedCount: 0,
   progress: null,
   errorMessage: null,
+  failures: [],
 };
 
 export function useLocalFileSync() {
@@ -70,6 +83,8 @@ export function useLocalFileSync() {
   const [state, setState] = useState<LocalSyncState>(INITIAL_STATE);
   const [handle, setHandle] = useState<FileSystemDirectoryHandle | null>(null);
   const [serverHashes, setServerHashes] = useState<Record<string, string>>({});
+  // 이번 세션에서 결정적으로 실패한 파일(경로 → 해시·사유). 내용이 바뀌지 않았으면 다시 업로드하지 않는다
+  const failedRef = useRef<Record<string, { hash: string; reason: string }>>({});
 
   const updateState = (partial: Partial<LocalSyncState>) =>
     setState((prev) => ({ ...prev, ...partial }));
@@ -178,24 +193,63 @@ export function useLocalFileSync() {
   const sync = useCallback(async (overrideHandle?: FileSystemDirectoryHandle) => {
     if (!userId) return;
     const eAPI = getElectronAPI();
-    updateState({ status: 'syncing', errorMessage: null, progress: null });
+    updateState({ status: 'syncing', errorMessage: null, progress: null, failures: [] });
+    const failures: SyncFailure[] = [];
 
     try {
       if (eAPI) {
-        await syncElectron(eAPI);
+        await syncElectron(eAPI, failures);
       } else {
         const activeHandle = overrideHandle ?? handle;
-        if (!activeHandle) return;
-        await syncWeb(activeHandle);
+        if (!activeHandle) { updateState({ status: 'ready', progress: null }); return; }
+        await syncWeb(activeHandle, failures);
       }
       await loadIndexedCount();
-      updateState({ status: 'ready', lastSynced: new Date(), progress: null });
+      updateState({ status: 'ready', lastSynced: new Date(), progress: null, failures });
     } catch (e) {
-      updateState({ status: 'error', errorMessage: (e as Error).message, progress: null });
+      updateState({ status: 'error', errorMessage: (e as Error).message, progress: null, failures });
     }
   }, [handle, userId, serverHashes, loadIndexedCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const syncElectron = async (eAPI: ElectronAPI) => {
+  // 파일 하나를 업로드한다(Electron·웹 공용). 개별 파일 오류는 사유를 모아 다음 파일로 넘어가고,
+  // 남은 파일도 거절될 응답·네트워크 오류면 지금까지 처리분을 저장하고 서버 사유로 전체를 중단한다
+  const uploadOne = async (
+    form: FormData,
+    file: { name: string; path: string; hash: string },
+    newHashes: Record<string, string>,
+    failures: SyncFailure[],
+  ) => {
+    let res: Response;
+    try {
+      res = await csrfFetch('/api/local-files/process', { method: 'POST', body: form });
+    } catch {
+      setServerHashes(newHashes);
+      throw new Error('네트워크 오류로 동기화가 중단되었습니다. 연결을 확인한 뒤 다시 시도해 주세요.');
+    }
+    if (res.ok) {
+      newHashes[file.path] = file.hash;
+      delete failedRef.current[file.path];
+      return;
+    }
+    const body = await res.json().catch(() => null) as { error?: string } | null;
+    if (ABORT_STATUSES.has(res.status)) {
+      setServerHashes(newHashes);
+      throw new Error(body?.error ?? '파일 처리를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.');
+    }
+    const reason = body?.error ?? `처리하지 못했습니다 (${res.status})`;
+    failures.push({ name: file.name, reason });
+    if (DETERMINISTIC_STATUSES.has(res.status)) failedRef.current[file.path] = { hash: file.hash, reason };
+  };
+
+  // 내용이 그대로인데 이전에 결정적으로 실패한 파일이면 재업로드 없이 실패로 기록하고 true
+  const skipKnownFailure = (file: { name: string; path: string; hash: string }, failures: SyncFailure[]) => {
+    const prev = failedRef.current[file.path];
+    if (!prev || prev.hash !== file.hash) return false;
+    failures.push({ name: file.name, reason: prev.reason });
+    return true;
+  };
+
+  const syncElectron = async (eAPI: ElectronAPI, failures: SyncFailure[]) => {
     const folderPath = await eAPI.getFolderPath();
     if (!folderPath) throw new Error('폴더 경로가 없습니다.');
     const files = await eAPI.listFiles(folderPath);
@@ -207,11 +261,16 @@ export function useLocalFileSync() {
 
       const statRes = await eAPI.stat(fileInfo.absolutePath);
       const readRes = await eAPI.readFile(fileInfo.absolutePath);
-      if (!readRes.ok || !readRes.data) { processed++; continue; }
+      if (!readRes.ok || !readRes.data) {
+        failures.push({ name: fileInfo.name, reason: readRes.error ?? '파일을 읽지 못했습니다.' });
+        processed++;
+        continue;
+      }
 
       const buffer = base64ToArrayBuffer(readRes.data);
       const hash = await hashBuffer(buffer);
-      if (serverHashes[fileInfo.path] === hash) { processed++; continue; }
+      const target = { name: fileInfo.name, path: fileInfo.path, hash };
+      if (serverHashes[fileInfo.path] === hash || skipKnownFailure(target, failures)) { processed++; continue; }
 
       const ext = fileInfo.name.split('.').pop()?.toLowerCase() ?? '';
       const form = new FormData();
@@ -220,24 +279,33 @@ export function useLocalFileSync() {
       form.append('fileHash', hash);
       if (statRes.ok && statRes.lastModified) form.append('lastModified', String(statRes.lastModified));
 
-      const res = await csrfFetch('/api/local-files/process', { method: 'POST', body: form });
-      if (res.ok) newHashes[fileInfo.path] = hash;
+      await uploadOne(form, target, newHashes, failures);
       processed++;
     }
     setServerHashes(newHashes);
   };
 
-  const syncWeb = async (dir: FileSystemDirectoryHandle) => {
+  const syncWeb = async (dir: FileSystemDirectoryHandle, failures: SyncFailure[]) => {
     const files = await collectFiles(dir);
     const newHashes: Record<string, string> = { ...serverHashes };
     let processed = 0;
 
     for (const { handle: fileHandle, path } of files) {
       updateState({ progress: { current: processed, total: files.length, currentFileName: fileHandle.name } });
-      const file = await fileHandle.getFile();
-      const buffer = await file.arrayBuffer();
+      let file: File;
+      let buffer: ArrayBuffer;
+      try {
+        file = await fileHandle.getFile();
+        buffer = await file.arrayBuffer();
+      } catch {
+        // 동기화 도중 삭제·이동되었거나 다른 프로그램이 잠근 파일
+        failures.push({ name: fileHandle.name, reason: '파일을 읽지 못했습니다.' });
+        processed++;
+        continue;
+      }
       const hash = await hashBuffer(buffer);
-      if (serverHashes[path] === hash) { processed++; continue; }
+      const target = { name: file.name, path, hash };
+      if (serverHashes[path] === hash || skipKnownFailure(target, failures)) { processed++; continue; }
 
       const form = new FormData();
       form.append('file', new File([buffer], file.name, { type: file.type }));
@@ -245,8 +313,7 @@ export function useLocalFileSync() {
       form.append('fileHash', hash);
       form.append('lastModified', String(file.lastModified));
 
-      const res = await csrfFetch('/api/local-files/process', { method: 'POST', body: form });
-      if (res.ok) newHashes[path] = hash;
+      await uploadOne(form, target, newHashes, failures);
       processed++;
     }
     setServerHashes(newHashes);
@@ -263,6 +330,7 @@ export function useLocalFileSync() {
     }
     setHandle(null);
     setServerHashes({});
+    failedRef.current = {};
     setState({ ...INITIAL_STATE, status: 'idle' });
   }, [userId]);
 

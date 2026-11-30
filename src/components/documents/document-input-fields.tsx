@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback } from 'react';
+import { useAuthStore } from '@/store/auth-store';
 import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
 import { LeaveEmployeePicker } from '@/components/documents/LeaveEmployeePicker';
 import { EmploymentCertAutofill, type SelfProfile } from '@/components/documents/EmploymentCertAutofill';
@@ -55,6 +56,7 @@ export function DocumentInputFields({
   const isMeeting = name === '회의록';
   const isEmploymentCert = name === '재직증명서';
   const isLeave = name === '휴가원';
+  const isAdminUser = useAuthStore((state) => state.user?.role === 'admin');
 
   const autoFields = templateFields.filter((field) => field.autoFill);
   // nda_agree/work_rows/next_week_plan은 일반 수동 그리드가 아니라 별도 특수 UI에서 처리
@@ -155,7 +157,8 @@ export function DocumentInputFields({
           </div>
         )}
 
-        {isLeave && (
+        {/* 직원 선택은 관리자 대리 작성용 — 일반 직원 휴가원은 본인 정보가 자동 입력되고, 서버도 작성자 본인 연차로만 계산한다 */}
+        {isLeave && isAdminUser && (
           <div style={{ marginBottom: 12 }}>
             <LeaveEmployeePicker
               onSelect={(m, deptName) =>

@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 /**
  * POST /api/autofill/analyze
  * DOCX/HWPX 파일을 업로드하면:
@@ -68,6 +69,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:autofill', internal: false }, async () => {
   if (!process.env.OPENAI_API_KEY) {
     return NextResponse.json({ error: 'AI 서비스가 설정되지 않았습니다.' }, { status: 503 });
   }
@@ -86,6 +88,7 @@ export async function POST(request: NextRequest) {
   try {
     formData = await request.formData();
   } catch {
+    assertAiBudgetAvailable();
     return NextResponse.json({ error: '잘못된 요청 형식입니다.' }, { status: 400 });
   }
 
@@ -158,7 +161,7 @@ export async function POST(request: NextRequest) {
   }));
 
   try {
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    const openai = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey: process.env.OPENAI_API_KEY });
 
     const prompt = `다음은 양식 문서에서 감지된 빈 필드 목록입니다.
 각 필드의 "key", "label", "context"를 보고 해당 필드가 어떤 정보를 입력받는 칸인지 한국어 이름을 추론해 주세요.
@@ -196,6 +199,7 @@ ${JSON.stringify(fieldsToInfer.map(f => ({ key: f.key, label: f.label, context: 
       };
     });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[autofill/analyze] GPT inference error:', err);
     // GPT 실패 시 원본 label을 inferredName으로 사용
     inferredFields = fieldsToInfer.map(f => ({
@@ -237,5 +241,6 @@ ${JSON.stringify(fieldsToInfer.map(f => ({ key: f.key, label: f.label, context: 
     fields: detectedFields,
     totalFields: detectedFields.length,
     autoMappedCount: detectedFields.filter(f => f.autoMapped).length,
+  });
   });
 }

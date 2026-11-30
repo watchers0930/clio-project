@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable } from '@/lib/http/ai-budget-context';
 import { NextResponse } from "next/server";
 import { filesBucket } from "@/lib/storage/files-bucket";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
@@ -44,7 +45,6 @@ export async function saveMarkdown(input: SaveMarkdownInput) {
     authUserId,
     generationResult,
     theme,
-    isProposalTemplate,
     templateName,
     resolvedDocumentInputs,
     title,
@@ -108,11 +108,12 @@ export async function saveMarkdown(input: SaveMarkdownInput) {
       { status: 500 },
     );
   }
-  scheduleDocumentEmbedding(newDoc.id); // 검색 벡터 — 응답 후 생성(이전엔 이 주 경로가 벡터를 만들지 않았다)
+  scheduleDocumentEmbedding(newDoc.id, authUserId); // 검색 벡터 — 응답 후 생성(이전엔 이 주 경로가 벡터를 만들지 않았다)
 
   try {
     await linkGeneratedLeave(authUserId, newDoc.id, templateName, leaveInputs);
   } catch (error) {
+    assertAiBudgetAvailable(error);
     return NextResponse.json(leaveLinkFailure(error, newDoc.id), {
       status: 409,
     });

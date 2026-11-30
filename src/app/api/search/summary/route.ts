@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
 import type { NextRequest } from 'next/server';
 import { ok, fail } from '@/lib/api-helper';
 import { withMutation } from '@/lib/http/mutation-guard';
@@ -14,6 +15,7 @@ import { parseResultIds } from '@/lib/search/result-ids';
 export async function POST(request: NextRequest) {
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:summary', internal: false }, async () => {
   const body = await request.json().catch(() => null) as { id?: unknown } | null;
   const ids = parseResultIds([body?.id]);
   if (!ids || ids.length !== 1) return fail('요약할 결과가 올바르지 않습니다.', 400);
@@ -26,6 +28,7 @@ export async function POST(request: NextRequest) {
       userId: mutation.userId, role: roleInfo?.role ?? 'user', departmentId: roleInfo?.department_id ?? null,
     }, ids);
   } catch (err) {
+    assertAiBudgetAvailable(err);
     // 조회 오류를 '본문 없음'으로 오인시키지 않는다
     console.error('[search/summary] load', err instanceof Error ? err.message : 'unknown');
     return fail('결과를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.', 500);
@@ -35,7 +38,9 @@ export async function POST(request: NextRequest) {
   try {
     return ok({ summary: (await summarizeText(target.text)).trim() });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[search/summary]', err instanceof Error ? err.message : 'unknown');
     return fail('요약을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.', 502);
   }
+  });
 }

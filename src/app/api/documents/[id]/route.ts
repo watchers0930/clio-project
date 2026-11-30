@@ -140,7 +140,7 @@ export async function PATCH(
     }).then(() => {}, () => {});
 
     // 본문이 바뀌면 검색 벡터 재생성 — 응답 후(저장 성공 뒤에만)
-    if (content !== undefined) scheduleDocumentEmbedding(id);
+    if (content !== undefined) scheduleDocumentEmbedding(id, authUserId);
 
     // 응답도 편집 화면 형식('입력값 주석 + 본문')으로 — 저장 후 편집기가 같은 값을 기준으로 이어서 편집한다
     return NextResponse.json<ApiResponse>({ success: true, data: data ? { ...data, content: composeInputsContent(data.content, data.input_values) } : data });

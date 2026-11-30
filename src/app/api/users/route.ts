@@ -1,8 +1,10 @@
+import { listUsers, parseListUsersQuery } from '@/lib/users/list-users';
+import { ADMIN_USER_COLUMNS, USER_DIRECTORY_COLUMNS } from '@/lib/users/user-columns';
+import { errorResponse } from '@/lib/http/api-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { getAuthUserId } from '@/lib/auth-helper';
-import type { DbUser } from '@/lib/supabase/types';
 import { getUserRoleInfo, isAdmin, isManagerOrAbove } from '@/lib/permissions';
 import { maskResidentNo } from '@/lib/format/personal';
 import { isLockedDocumentError } from '@/lib/documents/locked-references';
@@ -22,48 +24,11 @@ export async function GET(request: NextRequest) {
     const authUserId = await getAuthUserId(supabase);
     if (!authUserId) return NextResponse.json({ success: false, error: '인증 필요' }, { status: 401 });
 
-    const { searchParams } = new URL(request.url);
-    const departmentId = searchParams.get('department_id');
-    const role = searchParams.get('role');
-
-    let query = supabase
-      .from('users')
-      .select('*, departments:department_id(id, name)')
-      .order('name');
-
-    if (departmentId) query = query.eq('department_id', departmentId);
-    if (role) query = query.eq('role', role);
-
-    const { data, error } = await query;
-    if (error) {
-      console.error('[users/GET]', error.message);
-      return NextResponse.json({ success: false, error: '사용자 목록 조회 실패' }, { status: 500 });
-    }
-
-    const userRows = ((data ?? []) as Array<DbUser & { departments?: { id: string; name: string } | null }>);
-    const users = userRows.map((u) => {
-      const deptJoin = u.departments ?? null;
-      return {
-        id: u.id,
-        email: u.email,
-        name: u.name,
-        department_id: u.department_id,
-        departmentName: deptJoin?.name ?? '미배정',
-        role: u.role,
-        avatar_url: u.avatar_url,
-        hire_date: (u as { hire_date?: string | null }).hire_date ?? null,
-        phone: (u as { phone?: string | null }).phone ?? null,
-        resident_no: (u as { resident_no?: string | null }).resident_no ?? null,
-        address: (u as { address?: string | null }).address ?? null,
-        position: (u as { position?: string | null }).position ?? null,
-        is_active: u.is_active ?? true,
-        created_at: u.created_at,
-      };
-    });
+    const users = await listUsers(supabase, authUserId, parseListUsersQuery(new URL(request.url).searchParams));
 
     return NextResponse.json({ success: true, data: users });
-  } catch {
-    return NextResponse.json({ success: false, error: '사용자 목록 조회 중 오류' }, { status: 500 });
+  } catch (error) {
+    return errorResponse(error);
   }
 }
 
@@ -125,10 +90,10 @@ export async function POST(request: NextRequest) {
     let { data: newUser, error: insertErr } = await adminClient
       .from('users')
       .insert(extProfile)
-      .select()
+      .select(ADMIN_USER_COLUMNS)
       .single();
     if (insertErr && /hire_date|phone|resident_no|address|position|column/i.test(insertErr.message)) {
-      ({ data: newUser, error: insertErr } = await adminClient.from('users').insert(baseProfile).select().single());
+      ({ data: newUser, error: insertErr } = await adminClient.from('users').insert(baseProfile).select(USER_DIRECTORY_COLUMNS).single());
     }
 
     if (insertErr) {
@@ -256,13 +221,13 @@ export async function PUT(request: NextRequest) {
       .from('users')
       .update(updateData)
       .eq('id', id)
-      .select()
+      .select(isAdmin(myRole.role) ? ADMIN_USER_COLUMNS : USER_DIRECTORY_COLUMNS)
       .single();
     // 확장 컬럼(마이그레이션 015/016) 미적용 시 해당 필드 제외하고 재시도
     if (error && /hire_date|phone|resident_no|address|position|column/i.test(error.message)) {
       const { hire_date: _h, phone: _p, resident_no: _r, address: _a, position: _pos, ...rest } = updateData;
       void _h; void _p; void _r; void _a; void _pos;
-      ({ data, error } = await dbClient.from('users').update(rest).eq('id', id).select().single());
+      ({ data, error } = await dbClient.from('users').update(rest).eq('id', id).select(USER_DIRECTORY_COLUMNS).single());
     }
 
     if (error) {

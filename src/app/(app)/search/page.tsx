@@ -140,6 +140,11 @@ function SearchPageInner() {
         }
 
         let localResults: SearchResult[] = [];
+        if (localRes.status === 'fulfilled' && !localRes.value.ok && mainRes.status === 'fulfilled' && mainRes.value.ok) {
+          // 본 검색은 됐는데 로컬 검색만 거절(한도 초과 등)되면 사유를 알린다. 본 검색 실패 때는 위 안내와 겹치지 않게 생략
+          const reason = await readJsonOk(localRes.value, '로컬 파일 검색 결과를 불러오지 못했습니다.').then(() => null, (e: Error) => e.message);
+          if (reason) toast.error(reason);
+        }
         if (localRes.status === 'fulfilled' && localRes.value.ok) {
           const data = await localRes.value.json() as { results: Array<{ id: string; name: string; path: string; fileType: string; excerpt: string; relevance: number }> };
           localResults = (data.results ?? []).map((r) => ({

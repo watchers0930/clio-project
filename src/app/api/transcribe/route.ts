@@ -1,3 +1,5 @@
+import { AI_AUDIO_BYTES } from '@/lib/http/rate-limit-config';
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -20,6 +22,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:transcribe', internal: false }, async () => {
   try {
     const supabase = await createServerSupabaseClient();
     if (!supabase) {
@@ -42,7 +45,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 파일 크기 검증 (25MB)
-    if (file.size > 25 * 1024 * 1024) {
+    if (file.size > AI_AUDIO_BYTES) {
       return NextResponse.json({ success: false, error: '파일 크기가 25MB를 초과합니다.' }, { status: 400 });
     }
 
@@ -52,6 +55,7 @@ export async function POST(request: NextRequest) {
     try {
       transcript = await transcribeAudio(buffer, file.name);
     } catch (err) {
+      assertAiBudgetAvailable(err);
       console.error('[transcribe] STT error:', err);
       return NextResponse.json({ success: false, error: '음성 변환에 실패했습니다.' }, { status: 500 });
     }
@@ -65,6 +69,7 @@ export async function POST(request: NextRequest) {
     try {
       summary = await summarizeTranscript(transcript);
     } catch (err) {
+      assertAiBudgetAvailable(err);
       console.error('[transcribe] summary error:', err);
       summary = { summary: transcript.slice(0, 500), keyPoints: [], actionItems: [] };
     }
@@ -118,6 +123,7 @@ export async function POST(request: NextRequest) {
             templateFileText = await extractText(buf, tplFile.type ?? '', tplFile.name);
           }
         } catch (err) {
+          assertAiBudgetAvailable(err);
           console.error('[transcribe] template extract error:', err);
         }
       }
@@ -169,7 +175,7 @@ export async function POST(request: NextRequest) {
       console.error('[transcribe] doc insert error:', docErr.message);
       return NextResponse.json({ success: false, error: '음성 변환 후 회의록 저장에 실패했습니다.' }, { status: 500 });
     }
-    if (newDoc) scheduleDocumentEmbedding(newDoc.id); // 회의록도 검색 대상 — 응답 후 벡터 생성
+    if (newDoc) scheduleDocumentEmbedding(newDoc.id, authUserId); // 회의록도 검색 대상 — 응답 후 벡터 생성
 
     // 5. 할일 자동 추출 (실패해도 회의록 생성 중단 없음)
     let extractedTodos: import('@/lib/ai/extract-todos').ExtractedTodo[] = [];
@@ -200,7 +206,9 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[transcribe] error:', err);
     return NextResponse.json({ success: false, error: '음성 변환 중 오류가 발생했습니다.' }, { status: 500 });
   }
+  });
 }

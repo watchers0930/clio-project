@@ -1,3 +1,4 @@
+import { runAiTask, chargeAiFeature } from '@/lib/http/ai-budget-context';
 import { after } from 'next/server';
 import { generateEmbedding } from './embeddings';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
@@ -45,7 +46,7 @@ export async function embedDocument(documentId: string, content: string): Promis
  * 버전·스냅샷 행(parent_id 있음)은 검색에서 걸러지므로 벡터를 만들지 않는다(검색 상위 후보 자리만 차지).
  * 🔴 저장이 성공한 뒤에만 부를 것 — after 는 응답이 실패해도 실행된다.
  */
-export function scheduleDocumentEmbedding(documentId: string): void {
+export function scheduleDocumentEmbedding(documentId: string, actorId: string): void {
   try {
     after(async () => {
       try {
@@ -57,7 +58,11 @@ export function scheduleDocumentEmbedding(documentId: string): void {
         if (error) throw error;
         const row = data as { content: string | null; parent_id: string | null } | null;
         if (!row || row.parent_id) return; // 그사이 삭제됐거나 버전 행
-        await embedDocument(documentId, row.content ?? '');
+        const admin = createAdminSupabaseClient();
+        await runAiTask({ admin, actorId, bucket: 'ai:embedding', internal: false }, async () => {
+          await chargeAiFeature();
+          await embedDocument(documentId, row.content ?? '');
+        });
       } catch (e) {
         console.error('[embed-document] scheduled embed failed:', documentId, e instanceof Error ? e.message : e);
       }

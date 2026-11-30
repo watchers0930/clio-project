@@ -84,9 +84,9 @@ export default function ContractRiskPage() {
       const formData = new FormData();
       formData.append('file', blob, `voice.${ext}`);
       const res = await csrfFetch('/api/transcribe', { method: 'POST', body: formData });
-      const data = await res.json();
-      if (!data.success || !data.data?.transcript) {
-        setError('음성 변환에 실패했습니다. 다시 시도해 주세요.');
+      const data = await res.json().catch(() => null);
+      if (!data?.success || !data.data?.transcript) {
+        setError(data?.error ?? '음성 변환에 실패했습니다. 다시 시도해 주세요.');
         setIsTranscribing(false);
         return;
       }

@@ -1,15 +1,17 @@
 import { fail } from "@/lib/api-helper";
+import { NextResponse } from "next/server";
 export class ApiError extends Error {
   constructor(
     message: string,
     public status = 400,
+    public extra: { code?: string; headers?: Record<string, string>; data?: Record<string, unknown> } = {},
   ) {
     super(message);
   }
 }
 export function errorResponse(error: unknown) {
   return error instanceof ApiError
-    ? fail(error.message, error.status)
+    ? NextResponse.json({ ...error.extra.data, success: false, error: error.message, ...(error.extra.code ? { code: error.extra.code } : {}) }, { status: error.status, headers: error.extra.headers })
     : fail("일시적인 오류입니다. 잠시 후 다시 시도해 주세요.", 503);
 }
 export function databaseError(

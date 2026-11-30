@@ -236,6 +236,10 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      replace_local_file_chunks: {
+        Args: { p_metadata: Record<string, unknown>; p_chunks: { content: string; chunk_index: number; embedding: string; token_count: number }[] };
+        Returns: string;
+      };
       leave_submit: { Args: { p_user: string; p_document: string; p_line: Record<string, unknown>[] }; Returns: Record<string, unknown> };
       leave_decide: { Args: { p_actor: string; p_request: string; p_action: string; p_comment: string }; Returns: Record<string, unknown> };
       attendance_heartbeat: { Args: { p_user: string }; Returns: DbAttendanceRecord };

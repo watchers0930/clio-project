@@ -1,3 +1,5 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
+import { uuid } from '@/lib/attendance/date';
 import { ApiError, errorResponse } from '@/lib/http/api-error';
 import { saveMarkdown } from './save-markdown';
 import { buildDocumentInputInstructions, VALID_FORMATS } from './form-overrides';
@@ -41,6 +43,7 @@ import { isCompanyIssuedTemplateName, loadCompanySeal, pickSignatureSlotImage } 
 export async function generateDocument(request: NextRequest) {
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:generate', internal: false }, async () => {
   try {
     const body = await request.json();
     const {
@@ -59,6 +62,9 @@ export async function generateDocument(request: NextRequest) {
       aiAssistPrompt,
       referenceDocId,
     } = body;
+
+    if (sourceFileIds !== undefined && (!Array.isArray(sourceFileIds) || sourceFileIds.some((id: unknown) => typeof id !== 'string' || !uuid(id))))
+      throw new ApiError('참조 파일 ID는 UUID 배열이어야 합니다.', 400);
 
     const theme = buildTheme(font);
 
@@ -211,10 +217,12 @@ export async function generateDocument(request: NextRequest) {
 
     return await respondStructured(outputContext, generationResult, theme);
   } catch (err) {
+    assertAiBudgetAvailable(err);
     if(err instanceof ApiError) return errorResponse(err);
     const errMsg = err instanceof Error ? err.message : '문서 생성 실패';
     const errStack = err instanceof Error ? err.stack?.split('\n').slice(0, 5).join('\n') : '';
     console.error('[generate] error:', errMsg, errStack);
     return NextResponse.json({ error: '문서 생성 중 오류가 발생했습니다. 다시 시도해 주세요.' }, { status: 500 });
   }
+  });
 }

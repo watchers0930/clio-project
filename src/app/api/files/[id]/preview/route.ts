@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRowStoragePath, filesBucket } from '@/lib/storage/files-bucket';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -59,6 +60,7 @@ export async function GET(
 
     // 텍스트 추출
     const buffer = await blob.arrayBuffer();
+    return runAiBudget({ admin: createAdminSupabaseClient(), actorId: authUserId, bucket: 'ai:ocr', internal: false }, async () => {
     const text = await extractText(buffer, file.type ?? '', file.name);
 
     if (!text.trim()) {
@@ -75,7 +77,9 @@ export async function GET(
       truncated: text.length > 10000,
       totalLength: text.length,
     });
+    });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[files/preview]', err);
     return NextResponse.json({ error: '미리보기 처리 중 오류' }, { status: 500 });
   }

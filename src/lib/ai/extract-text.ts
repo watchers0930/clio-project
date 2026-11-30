@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch } from '@/lib/http/ai-budget-context';
 /**
  * 파일 타입별 텍스트 추출
  * PDF, DOCX, XLSX, PPTX, HWP, HWPX, MD/TXT 지원
@@ -124,7 +125,7 @@ async function extractPdfOcr(buffer: ArrayBuffer): Promise<string> {
 
   try {
     const OpenAI = (await import('openai')).default;
-    const client = new OpenAI({ apiKey });
+    const client = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
 
     const base64 = Buffer.from(buffer).toString('base64');
 
@@ -152,6 +153,7 @@ async function extractPdfOcr(buffer: ArrayBuffer): Promise<string> {
     console.log(`[extract-pdf-ocr] OCR 성공: ${text.length}자`);
     return text;
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[extract-pdf-ocr] OCR 실패:', err);
     return '';
   }
@@ -247,6 +249,7 @@ async function extractPptx(buffer: ArrayBuffer, fileName: string): Promise<strin
 
     return `[PPTX: ${fileName}] (${slides.length}개 슬라이드)\n\n${result}`;
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error(`[extract-pptx] ${fileName}:`, err);
     return `[PPTX: ${fileName}] 텍스트 추출 실패`;
   }
@@ -284,6 +287,7 @@ async function extractHwpx(buffer: ArrayBuffer, fileName: string): Promise<strin
 
     return texts.join('\n');
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error(`[extract-hwpx] ${fileName}:`, err);
     return `[HWPX: ${fileName}] 텍스트 추출 실패`;
   }

@@ -1,9 +1,10 @@
+import { assertAiBudgetAvailable } from '@/lib/http/ai-budget-context';
 /**
  * AI 텍스트 요약 (회의록 등)
  */
 
 import { generateText } from 'ai';
-import { openai } from '@ai-sdk/openai';
+import { openai } from '@/lib/ai/budgeted-models';
 
 export interface MeetingSummary {
   summary: string;
@@ -15,7 +16,7 @@ export interface MeetingSummary {
 export async function summarizeTranscript(
   transcript: string,
 ): Promise<MeetingSummary> {
-  const { text } = await generateText({
+  const { text } = await generateText({ maxRetries: 0,
     model: openai('gpt-4o-mini'),
     system: `당신은 전문 회의록 작성 AI입니다. 회의 내용을 분석하여 구조화된 요약을 생성합니다.
 반드시 JSON 형식으로만 응답하세요.`,
@@ -37,6 +38,7 @@ ${transcript.slice(0, 15000)}
     const cleaned = text.replace(/```json\n?|```/g, '').trim();
     return JSON.parse(cleaned) as MeetingSummary;
   } catch {
+    assertAiBudgetAvailable();
     return {
       summary: text.slice(0, 500),
       keyPoints: [],
@@ -47,7 +49,7 @@ ${transcript.slice(0, 15000)}
 
 /** 일반 텍스트를 2문장으로 요약 (검색 결과 AI 요약용) */
 export async function summarizeText(text: string): Promise<string> {
-  const { text: summary } = await generateText({
+  const { text: summary } = await generateText({ maxRetries: 0,
     model: openai('gpt-4o-mini'),
     prompt: `다음 내용을 한국어 2문장으로 간결하게 요약하세요:\n\n${text.slice(0, 3000)}`,
     maxOutputTokens: 200,

@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
@@ -43,7 +44,7 @@ interface ProposalPlan {
 function getOpenAI() {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return null;
-  return new OpenAI({ apiKey });
+  return new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
 }
 
 async function buildProposalPlan(memos: MemoRow[]): Promise<ProposalPlan> {
@@ -108,6 +109,7 @@ async function buildProposalPlan(memos: MemoRow[]): Promise<ProposalPlan> {
       generationGuide: parsed.generationGuide?.trim() || fallback.generationGuide,
     };
   } catch {
+    assertAiBudgetAvailable();
     return fallback;
   }
 }
@@ -116,6 +118,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:memos', internal: false }, async () => {
   try {
     const supabase = await createServerSupabaseClient();
     if (!supabase) {
@@ -298,7 +301,7 @@ export async function POST(request: NextRequest) {
       },
     }).then(() => {}, () => {});
 
-    scheduleDocumentEmbedding(newDoc.id); // 검색 벡터 — 응답 후 생성
+    scheduleDocumentEmbedding(newDoc.id, authUserId); // 검색 벡터 — 응답 후 생성
 
     return NextResponse.json({
       success: true,
@@ -314,7 +317,9 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    assertAiBudgetAvailable(error);
     console.error('[memos/proposal-report/POST]', error);
     return NextResponse.json({ success: false, error: '제안 보고서 생성 중 오류가 발생했습니다.' }, { status: 500 });
   }
+  });
 }

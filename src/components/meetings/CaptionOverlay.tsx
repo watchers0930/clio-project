@@ -14,17 +14,22 @@ export const CAPTION_LANGS: { code: string; label: string }[] = [
 interface CaptionOverlayProps {
   captions: Caption[];
   enabled: boolean;
+  translateError?: string | null;
 }
 
 /**
  * 화면 하단 자막 오버레이. Daily 컨트롤바 위에 떠서 번역 자막을 보여준다.
  * pointer-events-none 으로 클릭을 방해하지 않는다.
  */
-export function CaptionOverlay({ captions, enabled }: CaptionOverlayProps) {
+export function CaptionOverlay({ captions, enabled, translateError }: CaptionOverlayProps) {
   if (!enabled || captions.length === 0) return null;
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-20 z-20 flex flex-col items-center gap-1 px-6">
+      {translateError && (
+        // 번역 실패는 보조기기에 바로 알리고(role=status), 흰 글자 대비가 낮은 amber-500 대신 amber-800 배경
+        <div role="status" aria-live="polite" className="max-w-3xl rounded-md bg-amber-800/95 px-3 py-1 text-center text-[12px] text-white">{translateError}</div>
+      )}
       {captions.map((c) => (
         <div
           key={c.id}

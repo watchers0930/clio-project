@@ -1,3 +1,4 @@
+import { ApiError, errorResponse } from '@/lib/http/api-error';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -37,6 +38,7 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ success: true, synced: result.synced, errors: result.errors });
   } catch (err) {
+    if (err instanceof ApiError) return errorResponse(err);
     if (err instanceof GmailSyncError && err.code === 'NOT_CONNECTED') {
       return NextResponse.json({ error: 'Gmail이 연결되어 있지 않습니다.' }, { status: 400 });
     }

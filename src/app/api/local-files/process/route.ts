@@ -1,33 +1,17 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
 import { extractText } from '@/lib/ai/extract-text';
 import { chunkText } from '@/lib/ai/chunk-text';
-import OpenAI from 'openai';
-
-const BATCH_SIZE = 20;
-const BATCH_DELAY_MS = 100;
-
-function getOpenAI() {
-  return new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
-}
-
-async function batchEmbeddings(texts: string[]): Promise<number[][]> {
-  const openai = getOpenAI();
-  const res = await openai.embeddings.create({
-    model: 'text-embedding-3-small',
-    input: texts,
-  });
-  return res.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
-}
-
-const sanitize = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+import { prepareChunkRows } from '@/lib/ai/embeddings';
 
 export async function POST(req: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(req);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:ingest', internal: false }, async () => {
   const supabase = await createServerSupabaseClient();
   if (!supabase) return NextResponse.json({ error: 'DB 미설정' }, { status: 503 });
   const userId = await getAuthUserId(supabase);
@@ -39,10 +23,12 @@ export async function POST(req: NextRequest) {
   const fileHash = formData.get('fileHash') as string | null;
   const lastModified = formData.get('lastModified') as string | null;
 
-  if (!file || !filePath || !fileHash) {
+  if (!(file instanceof File) || typeof filePath !== 'string' || !filePath || typeof fileHash !== 'string' || !fileHash) {
     return NextResponse.json({ error: '필수 파라미터 누락' }, { status: 400 });
   }
 
+  if (lastModified !== null && (typeof lastModified !== 'string' || !/^\d+$/.test(lastModified) || !Number.isSafeInteger(Number(lastModified))))
+    return NextResponse.json({ error: '수정 시각이 올바르지 않습니다.' }, { status: 400 });
   const buffer = await file.arrayBuffer();
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
   const mimeType = file.type || `application/${ext}`;
@@ -51,6 +37,7 @@ export async function POST(req: NextRequest) {
   try {
     text = await extractText(buffer, mimeType, file.name);
   } catch {
+    assertAiBudgetAvailable();
     return NextResponse.json({ error: `텍스트 추출 실패: ${file.name}` }, { status: 422 });
   }
 
@@ -65,50 +52,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '청킹 결과 없음' }, { status: 422 });
   }
 
-  // upsert local_file_index
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const indexTable = (supabase as any).from('local_file_index');
-  const { data: indexRow, error: indexErr } = await indexTable
-    .upsert({
-      user_id: userId,
-      file_name: file.name,
-      file_path: filePath,
-      file_type: ext.toUpperCase(),
-      file_hash: fileHash,
-      file_size: file.size,
+  // Generate first, then replace metadata and chunks in one transaction.
+  const rows = await prepareChunkRows(chunks);
+  const { data: indexId, error } = await supabase.rpc('replace_local_file_chunks', {
+    p_metadata: {
+      file_name: file.name, file_path: filePath, file_type: ext.toUpperCase(),
+      file_hash: fileHash, file_size: file.size,
       last_modified: lastModified ? Number(lastModified) : null,
-      last_synced_at: new Date().toISOString(),
-      chunk_count: chunks.length,
-    }, { onConflict: 'user_id,file_path' })
-    .select('id')
-    .single();
-
-  if (indexErr || !indexRow) {
-    return NextResponse.json({ error: '인덱스 저장 실패' }, { status: 500 });
-  }
-
-  // 기존 청크 삭제
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  await (supabase as any).from('local_file_chunks').delete().eq('local_file_id', indexRow.id);
-
-  // 배치 임베딩 + 저장
-  let stored = 0;
-  for (let i = 0; i < chunks.length; i += BATCH_SIZE) {
-    const batch = chunks.slice(i, i + BATCH_SIZE);
-    const embeddings = await batchEmbeddings(batch.map((c) => c.content));
-    const rows = batch.map((chunk, j) => ({
-      local_file_id: indexRow.id,
-      chunk_index: chunk.index,
-      content: sanitize(chunk.content),
-      embedding: JSON.stringify(embeddings[j]),
-    }));
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any).from('local_file_chunks').insert(rows);
-    if (!error) stored += batch.length;
-    if (i + BATCH_SIZE < chunks.length) {
-      await new Promise((r) => setTimeout(r, BATCH_DELAY_MS));
-    }
-  }
-
-  return NextResponse.json({ id: indexRow.id, stored, total: chunks.length });
+    },
+    p_chunks: rows,
+  });
+  if (error) throw error;
+  return NextResponse.json({ id: indexId, stored: rows.length, total: chunks.length });
+  });
 }

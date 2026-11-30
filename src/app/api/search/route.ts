@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -31,6 +32,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:search', internal: false }, async () => {
   try {
     const body = await request.json();
     const { query, department, fileType } = body;
@@ -68,6 +70,7 @@ export async function POST(request: NextRequest) {
     try {
       admin = createAdminSupabaseClient();
     } catch {
+      assertAiBudgetAvailable();
       // 사용자 세션으로 대신하면 서버 전용 표(document_embeddings 등)가 0건으로 보여 검색이 조용히 망가진다 — 설정 오류로 알린다
       return NextResponse.json({ results: [], total: 0, error: '검색 서버 설정이 필요합니다.' }, { status: 503 });
     }
@@ -226,6 +229,7 @@ export async function POST(request: NextRequest) {
           }
         }
       } catch (err) {
+        assertAiBudgetAvailable(err);
         console.error('[search] vector search error:', err);
       }
     }
@@ -336,7 +340,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ results, total: results.length, recentQueries, searchContext });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[search] error:', err);
     return NextResponse.json({ results: [], total: 0, error: '검색 처리 중 오류가 발생했습니다.' }, { status: 500 });
   }
+  });
 }

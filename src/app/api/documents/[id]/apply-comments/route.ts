@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { loadSelectedComments, parseSelectedCommentIds } from '@/lib/documents/selected-comments';
 import { isWorkflowLockedStatus } from '@/lib/documents/document-status';
@@ -23,7 +24,7 @@ function getOpenAI() {
   if (!apiKey) {
     throw new Error('OPENAI_API_KEY가 설정되지 않았습니다.');
   }
-  return new OpenAI({ apiKey });
+  return new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
 }
 
 async function loadCommentUserNames(
@@ -58,6 +59,7 @@ export async function POST(
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(req);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:revision', internal: false }, async () => {
   try {
     const { id: documentId } = await params;
 
@@ -250,7 +252,7 @@ ${feedbackList}
     const { error: updateError } = await admin.from('documents').update(updatePayload).eq('id', documentId);
 
     if (updateError) throw updateError;
-    scheduleDocumentEmbedding(documentId); // 본문이 바뀌었으니 검색 벡터 재생성 — 응답 후
+    scheduleDocumentEmbedding(documentId, authUserId); // 본문이 바뀌었으니 검색 벡터 재생성 — 응답 후
 
     const { error: commentUpdateError } = await admin
       .from('document_comments')
@@ -293,12 +295,15 @@ ${feedbackList}
         link: `/documents/${documentId}`,
       });
     } catch (e) {
+      assertAiBudgetAvailable(e);
       console.error('[apply-comments] notify', e);
     }
 
     return NextResponse.json({ success: true, updatedContent });
   } catch (e) {
+    assertAiBudgetAvailable(e);
     console.error('[apply-comments]', e);
     return NextResponse.json({ success: false, error: '댓글 반영 중 오류가 발생했습니다.' }, { status: 500 });
   }
+  });
 }

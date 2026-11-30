@@ -55,7 +55,8 @@ export function DiffAnalysisPanel({
       });
 
       if (!res.ok || !res.body) {
-        setError('AI 해석 요청에 실패했습니다.');
+        const j = res.ok ? null : await res.json().catch(() => null) as { error?: string } | null;
+        setError(j?.error ?? 'AI 해석 요청에 실패했습니다.');
         return;
       }
 

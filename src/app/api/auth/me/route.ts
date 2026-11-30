@@ -3,6 +3,7 @@ import type { ApiResponse, User } from '@/lib/supabase/types';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { NOT_REGISTERED_CODE } from '@/lib/http/auth-codes';
+import { SESSION_USER_COLUMNS, toSessionUser } from '@/lib/users/user-columns';
 
 export async function GET(request: NextRequest) {
   try {
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
     // 프로필은 위에서 검증한 사용자 id 로 서버 권한 조회 — 쿠키 세션과 Bearer 토큰이 달라도 같은 사람을 본다
     const { data: profile, error: profileError } = await createAdminSupabaseClient()
       .from('users')
-      .select('*')
+      .select(SESSION_USER_COLUMNS)
       .eq('id', authUser.id)
       .maybeSingle();
 
@@ -58,20 +59,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const user: User = {
-      id: profile.id,
-      email: profile.email,
-      name: profile.name,
-      position: profile.position ?? '',
-      department_id: profile.department_id,
-      role: profile.role as User['role'],
-      avatar_url: profile.avatar_url,
-      signature_path: profile.signature_path ?? null,
-      sidebar_menus: (profile.sidebar_menus as string[] | null) ?? [],
-      rank_level: (profile as { rank_level?: number | null }).rank_level ?? null,
-      rank_title: (profile as { rank_title?: string | null }).rank_title ?? null,
-      created_at: profile.created_at,
-    };
+    const user: User = toSessionUser(profile);
 
     return NextResponse.json<ApiResponse<User>>({ success: true, data: user });
   } catch {

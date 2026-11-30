@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
@@ -84,6 +85,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:quality', internal: false }, async () => {
   // 1. OpenAI 설정 확인
   if (!process.env.OPENAI_API_KEY) {
     return NextResponse.json({ error: 'AI 검수 서비스가 설정되지 않았습니다.' }, { status: 503 });
@@ -110,6 +112,7 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json();
   } catch {
+    assertAiBudgetAvailable();
     return NextResponse.json({ error: '잘못된 요청 형식입니다.' }, { status: 400 });
   }
 
@@ -174,7 +177,7 @@ export async function POST(request: NextRequest) {
   }
 
   // 6. GPT-4o 호출
-  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  const openai = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey: process.env.OPENAI_API_KEY });
   const truncatedContent = content.slice(0, 10000);
   const userPrompt = `다음 공문서를 검토하십시오.\n\n--- 문서 시작 ---\n${truncatedContent}\n--- 문서 끝 ---\n\nJSON 형식으로 결과를 반환하십시오.`;
 
@@ -211,6 +214,7 @@ export async function POST(request: NextRequest) {
       summary: mayParsed.summary ?? '',
     };
   } catch (err) {
+    assertAiBudgetAvailable(err);
     clearTimeout(timeoutId);
     if (err instanceof Error && (err.name === 'AbortError' || err.message.includes('abort'))) {
       return NextResponse.json({ error: '검수 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.' }, { status: 408 });
@@ -252,6 +256,7 @@ export async function POST(request: NextRequest) {
   };
 
   return NextResponse.json(resp);
+  });
 }
 
 // ────────────────────────────────────────────────────────────────────────────

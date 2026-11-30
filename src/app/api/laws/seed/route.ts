@@ -1,3 +1,5 @@
+import { assertAiBudgetAvailable, chargeAiFeature, runAiBudget } from '@/lib/http/ai-budget-context';
+import { INTERNAL_ACTOR_ID } from '@/lib/http/rate-limit-config';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { generateEmbeddingsBatch } from '@/lib/laws/law-embedder';
@@ -11,7 +13,7 @@ export async function POST(request: NextRequest) {
   const authHeader = request.headers.get('Authorization');
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  if (!authHeader || authHeader !== `Bearer ${serviceKey}`) {
+  if (!serviceKey || !authHeader || authHeader !== `Bearer ${serviceKey}`) {
     return NextResponse.json(
       { error: 'FORBIDDEN', message: '관리자 권한이 필요합니다.' },
       { status: 403 },
@@ -19,10 +21,14 @@ export async function POST(request: NextRequest) {
   }
 
   const admin = createAdminSupabaseClient();
+  return runAiBudget({ admin, actorId: INTERNAL_ACTOR_ID, bucket: 'ai:law-seed', internal: true }, async () => {
+  await chargeAiFeature();
 
   let inserted = 0;
   let failed = 0;
   const errors: string[] = [];
+
+  const allEmbeddings = await generateEmbeddingsBatch(LAW_SEED_DATA.map(row => row.content));
 
   // 기존 데이터 삭제 (멱등성 보장)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -32,8 +38,7 @@ export async function POST(request: NextRequest) {
     const batch = LAW_SEED_DATA.slice(i, i + BATCH_SIZE);
 
     try {
-      const texts = batch.map((c) => c.content);
-      const embeddings = await generateEmbeddingsBatch(texts, BATCH_SIZE);
+      const embeddings = allEmbeddings.slice(i, i + BATCH_SIZE);
 
       const rows = batch.map((chunk, j) => ({
         law_name: chunk.law_name,
@@ -54,6 +59,7 @@ export async function POST(request: NextRequest) {
         inserted += batch.length;
       }
     } catch (err) {
+      assertAiBudgetAvailable(err);
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`[law-seed] batch ${i} error:`, msg);
       errors.push(`batch ${i}: ${msg}`);
@@ -65,4 +71,5 @@ export async function POST(request: NextRequest) {
   if (errors.length > 0) result.errors = errors;
 
   return NextResponse.json(result);
+  });
 }

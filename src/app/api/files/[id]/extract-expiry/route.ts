@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
 /**
  * POST /api/files/[id]/extract-expiry
  * 파일 텍스트에서 AI로 만료일을 추출하고 schedules 테이블에 등록한다.
@@ -63,9 +64,9 @@ export async function POST(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: file, error: fileErr } = await (supabase as any)
       .from('files')
-      .select('id, name, user_id')
+      .select('id, name, uploaded_by')
       .eq('id', fileId)
-      .single() as { data: { id: string; name: string; user_id: string } | null; error: unknown };
+      .single() as { data: { id: string; name: string; uploaded_by: string } | null; error: unknown };
 
     if (fileErr || !file) {
       return NextResponse.json(
@@ -96,6 +97,10 @@ export async function POST(
     }
 
     // 3. GPT-4o로 만료일 추출
+    const actorId = access.internal ? file.uploaded_by : access.userId;
+    const actor = await supabase.from('users').select('is_active').eq('id', actorId).maybeSingle();
+    if (actor.error || !actor.data?.is_active) return NextResponse.json({ success: false, error: '활성 사용자만 요청할 수 있습니다.' }, { status: actor.error ? 503 : 403 });
+    return runAiBudget({ admin: supabase, actorId, bucket: 'ai:expiry', internal: access.internal }, async () => {
     const result = await extractExpiryFromText(text);
 
     // 4. confidence가 none이 아니면 schedules에 등록
@@ -130,7 +135,7 @@ export async function POST(
         const { data: newSchedule } = await (supabase as any)
           .from('schedules')
           .insert({
-            user_id: file.user_id,
+            user_id: file.uploaded_by,
             title: `${file.name} 만료일`,
             description: `[AI 추출] ${result.document_type} | 신뢰도: ${result.confidence} | ${result.reason}`,
             start_date: result.expiry_date,
@@ -153,7 +158,9 @@ export async function POST(
       document_type: result.document_type,
       reason: result.reason,
     });
+    });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[extract-expiry] error:', err);
     return NextResponse.json(
       { error: { code: 'EXPIRY_EXTRACT_FAILED', message: '만료일 추출 중 오류가 발생했습니다.' } },

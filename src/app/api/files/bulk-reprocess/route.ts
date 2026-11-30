@@ -1,3 +1,7 @@
+import { AI_BULK_FILES } from '@/lib/http/rate-limit-config';
+import { uuid } from '@/lib/attendance/date';
+import { enforceAiLimit } from '@/lib/http/rate-limit';
+import { ApiError, errorResponse } from '@/lib/http/api-error';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -24,43 +28,27 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json().catch(() => ({})) as BulkReprocessBody;
     const mode = body.mode ?? 'selected';
+    if (!['selected', 'all-errors', 'all-unprocessed', 'indexed-no-chunks'].includes(mode))
+      throw new ApiError('재처리 모드가 올바르지 않습니다.', 400);
+    if (body.fileIds !== undefined && (!Array.isArray(body.fileIds) || body.fileIds.length > AI_BULK_FILES || body.fileIds.some(id => typeof id !== 'string' || !uuid(id))))
+      throw new ApiError('파일 ID는 최대 50개의 UUID만 허용됩니다.', 400);
     const admin = createAdminSupabaseClient();
 
     let targetIds: string[] = [];
 
     if (mode === 'indexed-no-chunks') {
-      // indexed 상태지만 청크가 없는 파일 (스캔 PDF 등 OCR 미처리)
-      const { data: indexedFiles } = await admin
-        .from('files')
-        .select('id')
-        .eq('uploaded_by', authUserId)
-        .eq('status', 'indexed')
-        .not('storage_path', 'is', null);
-
-      if (!indexedFiles || indexedFiles.length === 0) {
-        return NextResponse.json({ success: true, reprocessed: 0, skipped: 0, fileIds: [] });
-      }
-
-      const allIndexedIds = indexedFiles.map((f) => f.id);
-
-      // 청크가 있는 파일 ID 집합
-      const { data: chunkedFiles } = await admin
-        .from('file_chunks')
-        .select('file_id')
-        .in('file_id', allIndexedIds);
-
-      const hasChunks = new Set((chunkedFiles ?? []).map((c) => c.file_id));
-      targetIds = allIndexedIds.filter((id) => !hasChunks.has(id));
-
-      if (targetIds.length === 0) {
-        return NextResponse.json({ success: true, reprocessed: 0, skipped: allIndexedIds.length, fileIds: [] });
-      }
+      const { data: indexedFiles, error } = await admin.from('files')
+        .select('id, file_chunks()').eq('uploaded_by', authUserId).eq('status', 'indexed')
+        .not('storage_path', 'is', null).is('file_chunks', null).order('id').limit(AI_BULK_FILES);
+      if (error) throw new ApiError('파일 조회에 실패했습니다.', 503);
+      targetIds = (indexedFiles ?? []).map(file => file.id);
+      if (!targetIds.length) return NextResponse.json({ success: true, reprocessed: 0, skipped: 0, fileIds: [] });
     } else {
       let query = admin
         .from('files')
         .select('id, uploaded_by, storage_path, status')
         .eq('uploaded_by', authUserId)
-        .not('storage_path', 'is', null);
+        .not('storage_path', 'is', null).limit(AI_BULK_FILES);
 
       if (mode === 'all-errors') {
         query = query.eq('status', 'error');
@@ -88,7 +76,8 @@ export async function POST(request: NextRequest) {
       targetIds = eligibleFiles.map((file) => file.id);
     }
 
-    await admin.from('file_chunks').delete().in('file_id', targetIds);
+    targetIds = targetIds.slice(0, AI_BULK_FILES);
+    await enforceAiLimit(admin, authUserId, 'ai:reprocess');
     await admin.from('files').update({ status: 'processing' }).in('id', targetIds);
 
     const baseUrl = request.nextUrl.origin;
@@ -103,6 +92,8 @@ export async function POST(request: NextRequest) {
             headers: {
               'Content-Type': 'application/json',
               'X-Internal-Secret': secret,
+              'X-AI-Reprocess': '1',
+              'X-AI-Actor': authUserId,
             },
             body: JSON.stringify({ fileId }),
           }).catch((e) => console.error('[bulk-reprocess] process trigger failed:', fileId, e))
@@ -117,6 +108,7 @@ export async function POST(request: NextRequest) {
       fileIds: targetIds,
     });
   } catch (err) {
+    if (err instanceof ApiError) return errorResponse(err);
     console.error('[bulk-reprocess] error:', err);
     return NextResponse.json({ error: '일괄 재처리 중 오류가 발생했습니다.' }, { status: 500 });
   }

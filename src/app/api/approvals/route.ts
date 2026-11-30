@@ -1,3 +1,4 @@
+import { submitDocumentApproval } from '@/lib/approval/submit-guard';
 import { isWorkflowLockedStatus } from '@/lib/documents/document-status';
 import { uuid } from '@/lib/attendance/date';
 import { linkedLeave, submitLeaveApproval } from '@/lib/leave/leave-approval';
@@ -93,43 +94,23 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 결재 건 생성 — 담당(step1)은 상신과 동시에 승인 처리, 첫 결재자는 step2
-  const { data: req, error: reqErr } = await admin
-    .from('approval_requests')
-    .insert({ document_id: documentId, requester_id: authUserId, status: 'pending', current_step: 2 })
-    .select('id')
-    .single();
-  if (reqErr || !req) return NextResponse.json({ success: false, error: '상신에 실패했습니다.' }, { status: 500 });
-
-  const nowIso = new Date().toISOString();
-  const stepRows = line.map((s) => ({
-    request_id: req.id,
-    step_order: s.step_order,
-    approver_id: s.approver_id,
-    rank_title: s.rank_title,
-    status: s.step_order === 1 ? 'approved' : 'waiting',
-    signature_path: s.step_order === 1 ? requesterSig : null,
-    decided_at: s.step_order === 1 ? nowIso : null,
-  }));
-  const { error: stepErr } = await admin.from('approval_steps').insert(stepRows);
-  if (stepErr) {
-    await admin.from('approval_requests').delete().eq('id', req.id);
-    return NextResponse.json({ success: false, error: '결재선 생성에 실패했습니다.' }, { status: 500 });
-  }
+  let requestId: string;
+  try { requestId = await submitDocumentApproval(admin, documentId, authUserId, line, requesterSig ?? null); }
+  catch (error) { return errorResponse(error); }
 
   // 문서 상태 표시(선택) + 첫 결재자 알림
-  await admin.from('documents').update({ status: 'in_approval' }).eq('id', documentId);
+
   const firstApprover = line.find((s) => s.step_order === 2);
   if (firstApprover) {
-    await createNotifications(admin, {
+    try { await createNotifications(admin, {
       recipientIds: [firstApprover.approver_id],
       actorId: authUserId,
       type: 'approval_requested',
       title: '결재 요청',
       body: `${doc.title} 문서의 결재를 요청했습니다.`,
       link: `/documents/${documentId}`,
-    });
+    }); } catch (error) { console.error('[approvals/notification]', error); }
   }
 
-  return NextResponse.json({ success: true, requestId: req.id, line });
+  return NextResponse.json({ success: true, requestId, line });
 }

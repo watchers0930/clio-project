@@ -4,7 +4,7 @@
  */
 
 import { generateText } from 'ai';
-import { openai } from '@ai-sdk/openai';
+import { openai } from '@/lib/ai/budgeted-models';
 import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { isWorklogTemplateName } from '@/lib/templates/worklog';
 import { isProposalTemplateName } from '@/lib/templates/proposal';
@@ -132,7 +132,7 @@ export async function generateDocumentContent(params: {
 
   const model = openai('gpt-4o');
 
-  const { text } = await generateText({
+  const { text } = await generateText({ maxRetries: 0,
     model,
     system: systemPrompt,
     prompt: userPrompt,

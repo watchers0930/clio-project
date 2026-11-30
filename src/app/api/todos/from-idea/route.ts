@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
@@ -10,7 +11,7 @@ function getOpenAI(): OpenAI {
   if (_openai) return _openai;
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY가 설정되지 않았습니다.');
-  _openai = new OpenAI({ apiKey });
+  _openai = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
   return _openai;
 }
 
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:todos', internal: false }, async () => {
   try {
     const supabase = await createServerSupabaseClient();
     if (!supabase) return NextResponse.json({ success: false, error: 'DB 미설정' }, { status: 503 });
@@ -64,6 +66,7 @@ ${ideaText}
       const parsed = JSON.parse(raw) as { items?: ExtractedTodo[] } | ExtractedTodo[];
       todos = Array.isArray(parsed) ? parsed : (parsed.items ?? []);
     } catch {
+      assertAiBudgetAvailable();
       return NextResponse.json({ success: false, error: 'AI 응답 파싱 실패' }, { status: 500 });
     }
 
@@ -88,7 +91,9 @@ ${ideaText}
 
     return NextResponse.json({ success: true, data, count: (data ?? []).length });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[todos/from-idea] error:', err);
     return NextResponse.json({ success: false, error: '서버 오류' }, { status: 500 });
   }
+  });
 }

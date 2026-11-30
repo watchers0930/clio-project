@@ -1,3 +1,4 @@
+import { runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -29,6 +30,7 @@ export async function POST(req: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(req);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:search', internal: false }, async () => {
   const supabase = await createServerSupabaseClient();
   if (!supabase) return NextResponse.json({ error: 'DB 미설정' }, { status: 503 });
   const userId = await getAuthUserId(supabase);
@@ -106,6 +108,7 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ results });
+  });
 }
 
 function makeResult(id: string, name: string, path: string, fileType: string, excerpt: string, relevance: number) {

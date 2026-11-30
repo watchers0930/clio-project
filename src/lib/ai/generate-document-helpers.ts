@@ -1,5 +1,6 @@
+import { assertAiBudgetAvailable } from '@/lib/http/ai-budget-context';
 import { generateText } from 'ai';
-import { openai } from '@ai-sdk/openai';
+import { openai } from '@/lib/ai/budgeted-models';
 import type {
   OutputFormat,
   DocxReplacement,
@@ -75,7 +76,7 @@ ${contextText || '(참조 자료 없음)'}
 
 ${instructions ? `지시사항:\n${instructions}\n\n` : ''}위 내용을 바탕으로 보고서 양식 입력용 JSON을 생성하세요.`;
 
-  const { text } = await generateText({
+  const { text } = await generateText({ maxRetries: 0,
     model: openai('gpt-4o'),
     system: systemPrompt,
     prompt: userPrompt,
@@ -151,7 +152,7 @@ ${contextText || '(참조 자료 없음)'}
 
 ${instructions ? `## 지시사항:\n${instructions}\n\n` : ''}위 양식의 빈칸과 플레이스홀더를 참조 자료와 지시사항으로 채워 JSON 객체로 출력하세요.`;
 
-  const { text } = await generateText({ model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 8000, temperature: 0.2 });
+  const { text } = await generateText({ maxRetries: 0, model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 8000, temperature: 0.2 });
   return parseJsonResponse<DocxReplacement>(text, {});
 }
 
@@ -188,7 +189,7 @@ ${contextText || '(참조 자료 없음)'}
 
 ${instructions ? `## 지시사항\n${instructions}\n\n` : ''}반드시 JSON 객체로만 응답하세요.`;
 
-  const { text } = await generateText({ model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 12000, temperature: 0.4 });
+  const { text } = await generateText({ maxRetries: 0, model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 12000, temperature: 0.4 });
   return parseJsonResponse<DocxFormData>(text, {});
 }
 
@@ -261,6 +262,7 @@ export async function generateDocxTemplateResult(params: {
       return { format, title, docxFormData: directData, tableStructure, templateBuffer, markdown: semanticMarkdown, templateBundle, documentInputs };
     }
   } catch (e) {
+    assertAiBudgetAvailable(e);
     console.error('[generateForFormat] DOCX 구조 분석 실패, 텍스트 치환 폴백:', e);
   }
 
@@ -292,6 +294,7 @@ export async function generateHwpxTemplateResult(params: {
       return { format, title, hwpxFormData: directData, hwpxTableStructure: hwpxResult.structure, templateBuffer };
     }
   } catch (e) {
+    assertAiBudgetAvailable(e);
     console.error('[HWPX] 구조 분석 실패, 마크다운 폴백:', e instanceof Error ? e.message : e, e instanceof Error ? e.stack : '');
   }
 

@@ -159,8 +159,8 @@ export function useContractRiskResult() {
       });
 
       if (!res.ok) {
-        const j = await res.json();
-        alert(j.message ?? '수정 제안 생성에 실패했습니다.');
+        const j = await res.json().catch(() => null) as { error?: string; message?: string } | null;
+        alert(j?.error ?? j?.message ?? '수정 제안 생성에 실패했습니다.');
         return;
       }
 

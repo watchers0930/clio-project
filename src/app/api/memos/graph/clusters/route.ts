@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
@@ -29,7 +30,7 @@ function sanitizeClusterName(name: string | null): string | null {
 function getOpenAI(): OpenAI | null {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return null;
-  return new OpenAI({ apiKey });
+  return new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
 }
 
 async function nameCluster(openai: OpenAI, titles: string[]): Promise<string | null> {
@@ -48,6 +49,7 @@ async function nameCluster(openai: OpenAI, titles: string[]): Promise<string | n
     });
     return resp.choices[0]?.message?.content?.trim() ?? null;
   } catch {
+    assertAiBudgetAvailable();
     return null;
   }
 }
@@ -56,6 +58,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:memos', internal: false }, async () => {
   try {
     const supabase = await createServerSupabaseClient();
     if (!supabase) {
@@ -113,7 +116,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, data: results });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[memos/graph/clusters/POST]', err);
     return NextResponse.json({ success: false, error: '서버 오류' }, { status: 500 });
   }
+  });
 }

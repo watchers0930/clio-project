@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 /**
  * POST /api/documents/[id]/diff/analyze
  * DiffResult를 GPT-4o에 전달 → 변경 내용 분석을 SSE 스트리밍으로 반환
@@ -20,7 +21,7 @@ function getOpenAI() {
   if (!apiKey) {
     throw new Error('OPENAI_API_KEY가 설정되지 않았습니다.');
   }
-  return new OpenAI({ apiKey });
+  return new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
 }
 
 function buildSystemPrompt(contractType?: string): string {
@@ -98,6 +99,7 @@ export async function POST(
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:revision', internal: false }, async () => {
   if (!process.env.OPENAI_API_KEY) {
     return new Response(
       `event: error\ndata: ${JSON.stringify({ message: 'AI 서비스가 설정되지 않았습니다.' })}\n\nevent: done\ndata: {}\n\n`,
@@ -133,6 +135,7 @@ export async function POST(
   try {
     body = await request.json();
   } catch {
+    assertAiBudgetAvailable();
     return new Response('Bad Request', { status: 400 });
   }
 
@@ -179,6 +182,7 @@ export async function POST(
           }
         }
       } catch (err) {
+        assertAiBudgetAvailable(err);
         console.error('[diff/analyze] OpenAI error:', err);
         controller.enqueue(
           encodeSSE('error', { message: 'AI 해석에 실패했습니다. diff 뷰는 정상 동작합니다.' }),
@@ -197,5 +201,6 @@ export async function POST(
       'Connection': 'keep-alive',
       'X-Content-Type-Options': 'nosniff',
     },
+  });
   });
 }

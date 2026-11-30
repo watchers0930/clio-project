@@ -1,10 +1,11 @@
+import { assertAiBudgetAvailable } from '@/lib/http/ai-budget-context';
 /**
  * 회의록 → 할일 자동 추출 서비스
  * GPT-4o로 액션 아이템·담당자·기한 추출 → todos 테이블 INSERT
  */
 
 import { generateText } from 'ai';
-import { openai } from '@ai-sdk/openai';
+import { openai } from '@/lib/ai/budgeted-models';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { exactLikePattern } from '@/lib/search/search-text-filter';
 
@@ -74,7 +75,7 @@ export async function extractTodosFromText(
   transcriptText: string,
 ): Promise<ExtractedTodo[]> {
   try {
-    const { text } = await generateText({
+    const { text } = await generateText({ maxRetries: 0,
       model: openai('gpt-4o'),
       system: EXTRACT_SYSTEM_PROMPT,
       prompt: buildExtractUserPrompt(transcriptText),
@@ -88,6 +89,7 @@ export async function extractTodosFromText(
     if (!Array.isArray(parsed.todos)) return [];
     return parsed.todos.filter((t) => t.title && t.title.trim().length > 0);
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[extract-todos] GPT-4o 추출 실패:', err);
     return [];
   }

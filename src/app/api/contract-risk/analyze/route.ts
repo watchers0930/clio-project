@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -16,6 +17,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:contract', internal: false }, async () => {
   if (!process.env.OPENAI_API_KEY) {
     return NextResponse.json({ error: 'AI 서비스가 설정되지 않았습니다.' }, { status: 503 });
   }
@@ -35,6 +37,7 @@ export async function POST(request: NextRequest) {
   try {
     formData = await request.formData();
   } catch {
+    assertAiBudgetAvailable();
     return NextResponse.json({ error: '잘못된 요청 형식입니다.' }, { status: 400 });
   }
 
@@ -93,6 +96,7 @@ export async function POST(request: NextRequest) {
   try {
     rawText = await extractText(buffer, file.type, file.name);
   } catch (err) {
+    assertAiBudgetAvailable(err);
     await admin
       .from('contract_risk_analyses')
       .update({ status: 'error' })
@@ -120,6 +124,7 @@ export async function POST(request: NextRequest) {
   try {
     ({ risk_result, risk_count } = await analyzeContractRisk(rawText, contractType, perspective));
   } catch (err) {
+    assertAiBudgetAvailable(err);
     await admin
       .from('contract_risk_analyses')
       .update({ status: 'error' })
@@ -159,4 +164,5 @@ export async function POST(request: NextRequest) {
     .eq('id', recordId);
 
   return NextResponse.json({ id: recordId, status: 'done', risk_count, risk_result });
+  });
 }

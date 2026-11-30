@@ -1,4 +1,6 @@
-import { checkDocumentDeletion } from '@/lib/documents/locked-references';
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
+import { deleteDocumentChain } from '@/lib/documents/delete-chain';
+import { uuid } from '@/lib/attendance/date';
 import { documentStatusLabel } from '@/lib/documents/document-status';
 import { checkRowStoragePath, filesBucket } from '@/lib/storage/files-bucket';
 import { ApiError, errorResponse } from '@/lib/http/api-error';
@@ -16,7 +18,7 @@ import { extractText } from '@/lib/ai/extract-text';
 import { scheduleDocumentEmbedding } from '@/lib/ai/embed-document';
 import type { DbDocument, DbFileRecord, DbTemplate, DbUser } from '@/lib/supabase/types';
 import { parseTemplateBundle } from '@/lib/templates/template-schema';
-import { canAccessDocument, canEditDocument, canManageDocument, filterAccessibleDocumentRows, getUserRoleInfo } from '@/lib/permissions';
+import { canAccessDocument, canEditDocument, filterAccessibleDocumentRows, getUserRoleInfo } from '@/lib/permissions';
 import { resolveDocumentLinks } from '@/lib/documents/document-links';
 import { buildDocumentInsertPayload, loadSourceChunksFromFiles } from '@/app/api/generate/route-helpers';
 import { kstDateStr, kstDateFromISO } from '@/lib/utils/date-kst';
@@ -138,9 +140,13 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:generate', internal: false }, async () => {
   try {
     const body = await request.json();
     const { templateId, sourceFileIds, instructions, content: providedContent, parentId, originDocumentId: rawOriginDocumentId, originContext: rawOriginContext, documentInputs } = body;
+
+    if (sourceFileIds !== undefined && (!Array.isArray(sourceFileIds) || sourceFileIds.some((id: unknown) => typeof id !== 'string' || !uuid(id))))
+      throw new ApiError('참조 파일 ID는 UUID 배열이어야 합니다.', 400);
 
     if (!templateId) {
       return NextResponse.json({ error: '템플릿을 선택해주세요.' }, { status: 400 });
@@ -218,6 +224,7 @@ export async function POST(request: NextRequest) {
               templateFileText = await extractText(buf, templateFileRow.type ?? '', templateFileRow.name);
             }
           } catch (e) {
+            assertAiBudgetAvailable(e);
             console.error(`[documents/POST] extract template:`, e);
           }
         }
@@ -241,6 +248,7 @@ export async function POST(request: NextRequest) {
           documentInputs: resolvedDocumentInputs,
         });
       } catch (err) {
+        assertAiBudgetAvailable(err);
         console.error('[documents/POST] AI generation failed:', err);
           return NextResponse.json({ error: '문서 생성에 실패했습니다. 다시 시도해 주세요.', aiError: true }, { status: 500 });
       }
@@ -268,7 +276,7 @@ export async function POST(request: NextRequest) {
     }
 
     try { await linkGeneratedLeave(authUserId,newDoc.id,templateName,leaveInputs); }
-    catch(error) { return NextResponse.json(leaveLinkFailure(error,newDoc.id),{status:409}); }
+    catch(error) { assertAiBudgetAvailable(error); return NextResponse.json(leaveLinkFailure(error,newDoc.id),{status:409}); }
 
     // audit_logs
     await supabase.from('audit_logs').insert({
@@ -280,7 +288,7 @@ export async function POST(request: NextRequest) {
     }).then(() => {}, () => {});
 
     // 검색 벡터 — 응답 후 생성(저장 성공 뒤에만)
-    scheduleDocumentEmbedding(newDoc.id);
+    scheduleDocumentEmbedding(newDoc.id, authUserId);
 
     return NextResponse.json({
       document: {
@@ -294,107 +302,34 @@ export async function POST(request: NextRequest) {
       },
     }, { status: 201 });
   } catch (error) {
+    assertAiBudgetAvailable(error);
     if(error instanceof ApiError) return errorResponse(error);
     return NextResponse.json({ error: '문서 생성 중 오류가 발생했습니다.' }, { status: 500 });
   }
+  });
 }
 
 export async function DELETE(request: NextRequest) {
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
   try {
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json({ error: 'ID가 필요합니다.' }, { status: 400 });
-    }
-
-    const supabase = mutation.supabase;
-    if (!supabase) {
-      return NextResponse.json({ error: '데이터베이스가 설정되지 않았습니다.' }, { status: 503 });
-    }
-
-    const authUserId = mutation.userId;
-    if (!authUserId) {
-      return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
-    }
-
-    const roleInfo = await getUserRoleInfo(supabase, authUserId);
-    if (!roleInfo) {
-      return NextResponse.json({ error: '사용자 정보가 없습니다.' }, { status: 403 });
-    }
-
-    const admin = mutation.admin;
-
-    const { data: targetDoc, error: targetDocError } = await admin
-      .from('documents')
-      .select('id, parent_id')
-      .eq('id', id)
-      .single();
-
-    if (targetDocError || !targetDoc) {
-      return NextResponse.json({ error: '문서를 찾을 수 없습니다.' }, { status: 404 });
-    }
-
-    const rootId = targetDoc.parent_id ?? targetDoc.id;
-
-    // 문서 소유자 확인 (본인 또는 admin만 삭제)
-    const canDelete = await canManageDocument(supabase, authUserId, roleInfo.role, rootId);
-    if (!canDelete) {
-      return NextResponse.json({ error: '삭제 권한이 없습니다.' }, { status: 403 });
-    }
-
-    const { data: chainDocs, error: chainDocsError } = await admin
-      .from('documents')
-      .select('id, storage_path, status')
-      .or(`id.eq.${rootId},parent_id.eq.${rootId}`);
-
-    if (chainDocsError) {
-      console.error('[documents/DELETE chain]', chainDocsError.message);
-      return NextResponse.json({ error: '삭제 대상 조회에 실패했습니다.' }, { status: 500 });
-    }
-
-    const chainIds = [...new Set((chainDocs ?? []).map((doc) => doc.id))];
-    if (chainIds.length === 0) {
-      return NextResponse.json({ error: '삭제할 문서를 찾을 수 없습니다.' }, { status: 404 });
-    }
-
-    const blocked = await checkDocumentDeletion(admin, chainDocs ?? [], roleInfo.role); // 결재중·승인은 관리자만(DB 069 와 같은 규칙)
-    if (blocked) return NextResponse.json({ error: blocked.error }, { status: blocked.status });
-    const linkedLeave = await admin.from('leave_requests').select('id').in('document_id',chainIds).limit(1);
-    if (linkedLeave.error) return NextResponse.json({error:'휴가 연결 확인에 실패했습니다.'},{status:503});
-    if (linkedLeave.data?.length) return NextResponse.json({error:'휴가 신청에 연결된 문서는 삭제할 수 없습니다.'},{status:409});
-
-    const { error: todoDeleteError } = await admin
-      .from('todo_extractions')
-      .delete()
-      .in('document_id', chainIds);
-
-    if (todoDeleteError) {
-      console.error('[documents/DELETE todo_extractions]', todoDeleteError.message);
-      return NextResponse.json({ error: '연결 데이터 삭제에 실패했습니다.' }, { status: 500 });
-    }
-
-    const { error } = await admin.from('documents').delete().in('id', chainIds);
-    if (error) {
-      console.error('[documents/DELETE]', error.message);
-      return NextResponse.json({ error: '문서 삭제에 실패했습니다.' }, { status: 500 });
-    }
-    await removeUnreferencedBlobs((chainDocs ?? []).map((doc) => doc.storage_path), 'document');
-
-    if (authUserId) {
-      await supabase.from('audit_logs').insert({
-        user_id: authUserId,
-        action: 'document.delete',
-        target_type: 'document',
-        target_id: rootId,
-        details: { deleted_ids: chainIds, deleted_count: chainIds.length },
-      }).then(() => {}, () => {});
-    }
-
-    return NextResponse.json({ success: true, deletedIds: chainIds, rootId });
-  } catch {
-    return NextResponse.json({ error: '문서 삭제 중 오류가 발생했습니다.' }, { status: 500 });
-  }
+    const id = new URL(request.url).searchParams.get('id');
+    if (!id || !uuid(id)) throw new ApiError('입력값을 확인해 주세요.', 400, { code: 'invalid_argument' });
+    // 역할 조회 실패(일시 오류)와 사용자 없음(403)을 구분한다 — 최종 소유자·관리자 판정은 delete_document_chain 이 DB 역할로 다시 한다
+    const { data: actor, error: actorError } = await mutation.supabase.from('users').select('role').eq('id', mutation.userId).maybeSingle();
+    if (actorError) throw new ApiError('일시적인 오류입니다. 잠시 후 다시 시도해 주세요.', 503, { code: 'unavailable' });
+    if (!actor) throw new ApiError('활성 사용자만 요청할 수 있습니다.', 403, { code: 'actor_inactive' });
+    const { data: target, error } = await mutation.admin.from('documents').select('id, parent_id').eq('id', id).maybeSingle();
+    if (error) throw new ApiError('일시적인 오류입니다. 잠시 후 다시 시도해 주세요.', 503, { code: 'unavailable' });
+    if (!target) throw new ApiError('문서를 찾을 수 없습니다.', 404, { code: 'document_not_found' });
+    const result = await deleteDocumentChain(mutation.admin, target.parent_id ?? target.id, mutation.userId, actor.role === 'admin');
+    try { await removeUnreferencedBlobs(result.storagePaths, 'document'); }
+    catch (error) { console.error('[documents/DELETE storage]', error); }
+    try {
+      const { error } = await mutation.admin.from('audit_logs').insert({ user_id: mutation.userId, action: 'document.delete', target_type: 'document', target_id: result.rootId, details: { deleted_ids: result.deletedIds, deleted_count: result.deletedIds.length } });
+      if (error) console.error('[documents/DELETE audit]', error.code);
+    } catch (error) {
+      console.error('[documents/DELETE audit]', error); }
+    return NextResponse.json({ success: true, deletedIds: result.deletedIds, rootId: result.rootId });
+  } catch (error) { return errorResponse(error); }
 }

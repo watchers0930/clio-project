@@ -1,10 +1,11 @@
+import { assertAiBudgetAvailable } from '@/lib/http/ai-budget-context';
 /**
  * AI 만료일 추출 유틸
  * GPT-4o로 문서 텍스트에서 만료일/계약기간을 추출한다.
  */
 
 import { generateText } from 'ai';
-import { openai } from '@ai-sdk/openai';
+import { openai } from '@/lib/ai/budgeted-models';
 import type { ExpiryExtractResult } from '@/types/expiry';
 
 /** 텍스트 최대 길이 (토큰 절감: 앞 8,000자만 사용) */
@@ -34,7 +35,7 @@ export async function extractExpiryFromText(
   const truncated = text.slice(0, MAX_CHARS);
 
   try {
-    const { text: responseText } = await generateText({
+    const { text: responseText } = await generateText({ maxRetries: 0,
       model: openai('gpt-4o'),
       system: SYSTEM_PROMPT,
       prompt: `다음 문서 텍스트에서 만료일을 추출하세요:\n\n${truncated}`,
@@ -53,6 +54,7 @@ export async function extractExpiryFromText(
 
     return result;
   } catch {
+    assertAiBudgetAvailable();
     return {
       expiry_date: null,
       contract_period: null,

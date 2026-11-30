@@ -1,3 +1,7 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
+import { withMutationOrInternal } from '@/lib/http/mutation-guard';
+import { uuid } from '@/lib/attendance/date';
+import { ApiError, errorResponse } from '@/lib/http/api-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { isAllowedStoragePath } from '@/lib/storage/files-bucket';
@@ -17,23 +21,11 @@ const AUTO_EXPIRY_EXTRACTION_ENABLED = process.env.ENABLE_AUTO_EXPIRY_EXTRACTION
  */
 export async function POST(request: NextRequest) {
   try {
-    // 내부 호출 인증 (env var에 trailing \n 등 whitespace가 있어도 안전하게 trim 비교)
-    const internalSecret = (process.env.INTERNAL_API_SECRET ?? '').trim();
-    if (internalSecret) {
-      const providedSecret = (request.headers.get('X-Internal-Secret') ?? '').trim();
-      if (providedSecret !== internalSecret) {
-        return NextResponse.json({ success: false, error: '인증 실패' }, { status: 403 });
-      }
-    } else if (process.env.NODE_ENV === 'production') {
-      console.error('[process] INTERNAL_API_SECRET 미설정 — 프로덕션에서 요청 거부');
-      return NextResponse.json({ success: false, error: '서버 설정 오류' }, { status: 500 });
-    } else {
-      console.warn('[process] INTERNAL_API_SECRET 미설정 — 개발 환경에서만 허용');
-    }
-
+    const access = await withMutationOrInternal(request);
+    if (access.error) return access.error;
     const { fileId } = await request.json();
 
-    if (!fileId) {
+    if (typeof fileId !== 'string' || !uuid(fileId)) {
       return NextResponse.json({ success: false, error: 'fileId가 필요합니다.' }, { status: 400 });
     }
 
@@ -42,7 +34,7 @@ export async function POST(request: NextRequest) {
     // 1. 파일 메타데이터 조회
     const { data: file, error: fileErr } = await supabase
       .from('files')
-      .select('id, name, type, storage_path, status')
+      .select('id, name, type, storage_path, status, uploaded_by')
       .eq('id', fileId)
       .single();
 
@@ -51,14 +43,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: '파일을 찾을 수 없습니다.' }, { status: 404 });
     }
 
+    if (!access.internal && file.uploaded_by !== access.userId)
+      return NextResponse.json({ success: false, error: '접근 권한이 없습니다.' }, { status: 403 });
     // 오디오 파일은 STT 처리가 필요하므로 여기서는 스킵
     if (isAudioFile(file.type ?? '', file.name)) {
       await supabase.from('files').update({ status: 'indexed' }).eq('id', fileId);
       return NextResponse.json({ success: true, message: '오디오 파일은 STT 별도 처리 필요' });
     }
 
+    const reprocess = access.internal && request.headers.get('x-ai-reprocess') === '1';
+
     // 이미 indexed 상태면 스킵 (멱등성)
-    if (file.status === 'indexed') {
+    if (file.status === 'indexed' && !reprocess) {
       // 하지만 file_chunks가 없으면 재처리
       const { count } = await supabase
         .from('file_chunks')
@@ -83,9 +79,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: '파일 다운로드 실패' }, { status: 500 });
     }
 
+    const actorId = reprocess ? request.headers.get('x-ai-actor') : file.uploaded_by;
+    if (!actorId || !uuid(actorId)) throw new ApiError('활성 사용자만 요청할 수 있습니다.', 403);
+    const actor = await supabase.from('users').select('is_active').eq('id', actorId).maybeSingle();
+    if (actor.error || !actor.data?.is_active) {
+      await supabase.from('files').update({ status: 'error' }).eq('id', fileId);
+      return errorResponse(new ApiError('활성 사용자만 요청할 수 있습니다.', actor.error ? 503 : 403));
+    }
+    const response = await runAiBudget({ admin: supabase, actorId, bucket: 'ai:ingest', internal: access.internal, providerOnly: reprocess }, async () => {
+    const storagePath = file.storage_path;
     const { data: fileData, error: dlErr } = await supabase.storage
       .from('files')
-      .download(file.storage_path);
+      .download(storagePath!);
 
     if (dlErr || !fileData) {
       console.error('[process] download error:', dlErr?.message);
@@ -99,6 +104,7 @@ export async function POST(request: NextRequest) {
       const buffer = await fileData.arrayBuffer();
       text = await extractText(buffer, file.type ?? '', file.name);
     } catch (err) {
+      assertAiBudgetAvailable(err);
       console.error('[process] extract error:', err);
       await supabase.from('files').update({ status: 'error' }).eq('id', fileId);
       return NextResponse.json({ success: false, error: '텍스트 추출 실패' }, { status: 500 });
@@ -134,6 +140,7 @@ export async function POST(request: NextRequest) {
           headers,
         }).catch((e) => console.warn('[process] expiry extract fire-and-forget failed:', e));
       } catch (e) {
+        assertAiBudgetAvailable(e);
         console.warn('[process] expiry extract setup failed:', e);
       }
     } else {
@@ -144,8 +151,15 @@ export async function POST(request: NextRequest) {
       success: true,
       data: { fileId, chunks: stored, errors, textLength: text.length },
     });
+    });
+    if (response.status >= 400) {
+      const { count } = await supabase.from('file_chunks').select('id', { count: 'exact', head: true }).eq('file_id', fileId);
+      await supabase.from('files').update({ status: (count ?? 0) > 0 ? 'indexed' : 'error' }).eq('id', fileId);
+      console.warn('[process] failed or budget denied:', fileId, response.status);
+    }
+    return response;
   } catch (err) {
     console.error('[process] unexpected error:', err);
-    return NextResponse.json({ success: false, error: '파일 처리 중 오류' }, { status: 500 });
+    return errorResponse(err);
   }
 }

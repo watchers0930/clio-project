@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch } from '@/lib/http/ai-budget-context';
 /**
  * 계약서 AI 리스크 분석 서비스
  * GPT-4o로 25개 항목 분석 → RiskResult 반환
@@ -91,7 +92,7 @@ export async function analyzeContractRisk(
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error('OPENAI_API_KEY 환경 변수가 설정되지 않았습니다.');
 
-  const openai = new OpenAI({ apiKey });
+  const openai = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 55_000); // 55초 타임아웃
@@ -125,6 +126,7 @@ export async function analyzeContractRisk(
       summary: mayParsed.summary ?? '',
     };
   } catch (err) {
+    assertAiBudgetAvailable(err);
     clearTimeout(timeoutId);
     throw err;
   }

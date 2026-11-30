@@ -6,7 +6,7 @@ import { getAuthUserId } from '@/lib/auth-helper';
 /**
  * 부서·직원 목록 조회 (휴가원 등 연동 폼용)
  * GET /api/org/members
- * 반환: { departments: [{id,name}], members: [{id,name,department_id,hire_date,phone}] }
+ * 반환: { departments: [{id,name}], members: [{id,name,department_id,hire_date,phone}] } — 활성 직원만, hire_date·phone 은 관리자에게만(그 외 null)
  */
 export async function GET() {
   try {
@@ -17,27 +17,28 @@ export async function GET() {
     if (!authUserId) return NextResponse.json({ success: false, error: '인증 필요' }, { status: 401 });
 
     const admin = createAdminSupabaseClient();
+    // 다른 직원의 전화·입사일은 관리자(휴가원 대리 작성)에게만. 일반 직원은 이름·부서만 받는다(휴가원은 본인 정보가 자동 입력됨).
+    const { data: actor, error: actorError } = await supabase.from('users').select('role, is_active').eq('id', authUserId).maybeSingle();
+    if (actorError) return NextResponse.json({ success: false, error: '직원 목록 조회 실패' }, { status: 503 });
+    const isActiveAdmin = !!actor?.is_active && actor.role === 'admin';
 
-    const { data: departments } = await admin
+    const { data: departments, error: deptError } = await admin
       .from('departments')
       .select('id, name')
       .order('name', { ascending: true });
+    if (deptError) return NextResponse.json({ success: false, error: '직원 목록 조회 실패' }, { status: 503 });
 
-    // hire_date·phone 컬럼(마이그레이션 015) 미적용 시 폴백해서 이름 목록은 유지
-    let members: unknown[] = [];
-    const withCols = await admin
+    const { data: rows, error: membersError } = await admin
       .from('users')
-      .select('id, name, department_id, hire_date, phone')
+      .select(isActiveAdmin ? 'id, name, department_id, hire_date, phone' : 'id, name, department_id')
+      .eq('is_active', true)
       .order('name', { ascending: true });
-    if (withCols.error) {
-      const basic = await admin
-        .from('users')
-        .select('id, name, department_id')
-        .order('name', { ascending: true });
-      members = (basic.data ?? []).map((m) => ({ ...m, hire_date: null, phone: null }));
-    } else {
-      members = withCols.data ?? [];
-    }
+    if (membersError) return NextResponse.json({ success: false, error: '직원 목록 조회 실패' }, { status: 503 });
+    const members = ((rows ?? []) as unknown as Array<Record<string, unknown>>).map((m) => ({
+      id: m.id, name: m.name, department_id: m.department_id,
+      hire_date: isActiveAdmin ? (m.hire_date ?? null) : null,
+      phone: isActiveAdmin ? (m.phone ?? null) : null,
+    }));
 
     return NextResponse.json(
       { success: true, departments: departments ?? [], members },

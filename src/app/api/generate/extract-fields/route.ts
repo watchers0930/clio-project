@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
 /**
  * POST /api/generate/extract-fields
  * 소스 파일 텍스트를 분석하여 템플릿 필드값을 추론하는 엔드포인트
@@ -16,6 +17,7 @@ export async function POST(req: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(req);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:fields', internal: false }, async () => {
   const supabase = await createServerSupabaseClient();
   if (!supabase) {
     return NextResponse.json({ error: '서버 오류' }, { status: 500 });
@@ -34,6 +36,7 @@ export async function POST(req: NextRequest) {
   try {
     body = await req.json();
   } catch {
+    assertAiBudgetAvailable();
     return NextResponse.json({ error: '잘못된 요청 형식입니다.' }, { status: 400 });
   }
 
@@ -62,7 +65,7 @@ export async function POST(req: NextRequest) {
     const validFields = fields as Array<{ key: string; label: string; placeholder?: string }>;
     const fieldList = validFields.map((f) => `- ${f.key}: ${f.label}${f.placeholder ? ` (예: ${f.placeholder})` : ''}`).join('\n');
 
-    const client = new OpenAI();
+    const client = new OpenAI({ maxRetries: 0, fetch: budgetedFetch });
     const completion = await client.chat.completions.create({
       model: 'gpt-4o-mini',
       temperature: 0.2,
@@ -95,6 +98,7 @@ ${fieldList}`,
     try {
       parsed = JSON.parse(raw);
     } catch {
+      assertAiBudgetAvailable();
       console.error('[extract-fields] JSON parse failed:', raw.slice(0, 200));
       return NextResponse.json({ extractedInputs: {} });
     }
@@ -110,7 +114,9 @@ ${fieldList}`,
 
     return NextResponse.json({ extractedInputs: result });
   } catch (error) {
+    assertAiBudgetAvailable(error);
     console.error('[extract-fields] error:', error);
     return NextResponse.json({ error: '필드 추출에 실패했습니다.' }, { status: 500 });
   }
+  });
 }

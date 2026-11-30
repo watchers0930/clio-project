@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -51,6 +52,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(request);
   if (mutation.error) return mutation.error;
+  return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:ocr', internal: false }, async () => {
   try {
     const supabase = await createServerSupabaseClient();
     if (!supabase) {
@@ -128,6 +130,7 @@ export async function POST(request: NextRequest) {
         placeholders = placeholders.slice(0, 300);
       }
     } catch (e) {
+      assertAiBudgetAvailable(e);
       console.warn('[templates/analyze] structure analysis fallback:', e);
       placeholders = [];
     }
@@ -148,6 +151,7 @@ export async function POST(request: NextRequest) {
         title: normalizedName.replace(/\.[^.]+$/, ''),
       });
     } catch (e) {
+      assertAiBudgetAvailable(e);
       console.warn('[templates/analyze] html preview fallback:', e);
       previewHtml = '';
     }
@@ -157,6 +161,7 @@ export async function POST(request: NextRequest) {
         const fullText = await extractText(arrayBuffer, file.type, normalizedName);
         preview = fullText.slice(0, 500);
       } catch (e) {
+        assertAiBudgetAvailable(e);
         console.warn('[templates/analyze] preview fallback:', e);
         preview = '';
       }
@@ -174,10 +179,12 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (err) {
+    assertAiBudgetAvailable(err);
     console.error('[templates/analyze]', err);
     return NextResponse.json({
       success: false,
       error: `분석 중 오류 발생: ${err instanceof Error ? err.message : '알 수 없는 오류'}`,
     }, { status: 500 });
   }
+  });
 }

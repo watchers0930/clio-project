@@ -1,6 +1,6 @@
 // Excel/PPT 출력용 AI 콘텐츠 생성 — 신규 생성(시트·슬라이드)과 기존 양식 채우기(셀·텍스트 치환)
 import { generateText } from 'ai';
-import { openai } from '@ai-sdk/openai';
+import { openai } from '@/lib/ai/budgeted-models';
 import type { ExcelSheet, ExcelCellData, PptxSlide, PptxReplacement } from '@/lib/renderers/types';
 import { MAX_TEMPLATE_FILE_CHARS, buildContextText, parseJsonResponse } from './generate-shared';
 
@@ -42,7 +42,7 @@ ${contextText || '(참조 자료 없음)'}
 
 ${instructions ? `## 지시사항:\n${instructions}\n\n` : ''}위 참조 자료를 분석하여 "${templateName}" Excel 보고서를 JSON 배열 형식으로 생성하세요.`;
 
-  const { text } = await generateText({ model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 8000, temperature: 0.2 });
+  const { text } = await generateText({ maxRetries: 0, model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 8000, temperature: 0.2 });
   return parseJsonResponse<ExcelSheet[]>(text, []);
 }
 
@@ -83,7 +83,7 @@ ${contextText || '(참조 자료 없음)'}
 
 ${instructions ? `## 지시사항:\n${instructions}\n\n` : ''}위 참조 자료를 분석하여 "${templateName}" 프레젠테이션 슬라이드를 JSON 배열 형식으로 생성하세요.`;
 
-  const { text } = await generateText({ model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 6000, temperature: 0.3 });
+  const { text } = await generateText({ maxRetries: 0, model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 6000, temperature: 0.3 });
   return parseJsonResponse<PptxSlide[]>(text, []);
 }
 
@@ -130,7 +130,7 @@ ${contextText || '(참조 자료 없음)'}
 
 ${instructions ? `## 지시사항:\n${instructions}\n\n` : ''}위 양식의 빈 셀을 참조 자료와 지시사항으로 채워 JSON 객체로 출력하세요.`;
 
-  const { text } = await generateText({ model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 8000, temperature: 0.2 });
+  const { text } = await generateText({ maxRetries: 0, model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 8000, temperature: 0.2 });
   return parseJsonResponse<ExcelCellData>(text, {});
 }
 
@@ -174,6 +174,6 @@ ${contextText || '(참조 자료 없음)'}
 
 ${instructions ? `## 지시사항:\n${instructions}\n\n` : ''}위 양식의 플레이스홀더 텍스트를 참조 자료로 교체하여 JSON 객체로 출력하세요.`;
 
-  const { text } = await generateText({ model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 6000, temperature: 0.2 });
+  const { text } = await generateText({ maxRetries: 0, model: openai('gpt-4o'), system: systemPrompt, prompt: userPrompt, maxOutputTokens: 6000, temperature: 0.2 });
   return parseJsonResponse<PptxReplacement>(text, {});
 }

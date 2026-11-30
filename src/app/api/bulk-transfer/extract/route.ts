@@ -1,3 +1,5 @@
+import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
+import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { validateFile } from '@/lib/utils/sanitize';
 import { extractText } from '@/lib/ai/extract-text';
@@ -12,6 +14,7 @@ export async function POST(request: NextRequest) {
   // 변이 요청: 인증 + 출처 + CSRF 토큰 + 활성 사용자 + 대표/관리자
   const gate = await bulkTransferMutationGate(request);
   if (gate.error) return gate.error;
+  return runAiBudget({ admin: createAdminSupabaseClient(), actorId: gate.userId, bucket: 'ai:accounts', internal: false }, async () => {
 
   let file: File | null = null;
   try {
@@ -19,6 +22,7 @@ export async function POST(request: NextRequest) {
     const f = form.get('file');
     if (f instanceof File) file = f;
   } catch {
+    assertAiBudgetAvailable();
     return NextResponse.json({ error: '파일을 읽을 수 없습니다.' }, { status: 400 });
   }
   if (!file) return NextResponse.json({ error: '파일을 첨부해 주세요.' }, { status: 400 });
@@ -47,6 +51,7 @@ export async function POST(request: NextRequest) {
       result = await extractAccountsFromText(text);
     }
   } catch (e) {
+    assertAiBudgetAvailable(e);
     return NextResponse.json(
       { error: e instanceof Error ? e.message : '문서 분석에 실패했습니다.' },
       { status: 422 },
@@ -60,4 +65,5 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({ data: result });
+  });
 }

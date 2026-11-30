@@ -1,3 +1,5 @@
+import { assertAiBudgetAvailable, chargeAiFeature, runAiTask } from '@/lib/http/ai-budget-context';
+import { ApiError } from '@/lib/http/api-error';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { createOAuthClient } from '@/lib/google/oauth';
 import { chunkText } from '@/lib/ai/chunk-text';
@@ -75,6 +77,7 @@ async function extractAttachmentsText(
         processed++;
       }
     } catch (err) {
+      assertAiBudgetAvailable(err);
       console.warn(`[gmail/sync] 첨부 파싱 실패 (${att.filename}):`, err instanceof Error ? err.message : err);
     }
   }
@@ -112,6 +115,10 @@ export async function syncGmailForUser(
     }
   }
 
+  const actor = await admin.from('users').select('is_active').eq('id', userId).maybeSingle();
+  if (actor.error) throw new ApiError('AI 기능을 일시적으로 사용할 수 없습니다.', 503);
+  if (!actor.data?.is_active) throw new ApiError('활성 사용자만 요청할 수 있습니다.', 403);
+  return runAiTask({ admin, actorId: userId, bucket: 'ai:gmail-sync', internal: false }, async () => {
   // OAuth 클라이언트 세팅
   const oauth2Client = createOAuthClient();
   oauth2Client.setCredentials({
@@ -165,6 +172,8 @@ export async function syncGmailForUser(
   for (const msg of messages) {
     if (Date.now() - startedAt > budgetMs) break;
     if (!msg.id || existingIds.has(msg.id)) continue;
+    // 한도는 새 메일을 처음 처리할 때 한 번만 차감한다(같은 실행 안에서는 결과 재사용) — 새 메일이 없는 매시 cron 은 사용자 한도를 쓰지 않는다
+    await chargeAiFeature();
 
     try {
       const { data: full } = await gmail.users.messages.get({ userId: 'me', id: msg.id, format: 'full' });
@@ -202,6 +211,7 @@ export async function syncGmailForUser(
       existingIds.add(msg.id);
       synced++;
     } catch (err) {
+      assertAiBudgetAvailable(err);
       console.error(`[gmail/sync] message ${msg.id}:`, err);
       errors++;
     }
@@ -210,4 +220,5 @@ export async function syncGmailForUser(
   await admin.from('user_google_connections').update({ last_synced_at: new Date().toISOString() }).eq('user_id', userId);
 
   return { synced, errors, skipped: false };
+  });
 }

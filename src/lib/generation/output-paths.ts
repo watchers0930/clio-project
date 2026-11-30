@@ -1,3 +1,4 @@
+import { assertAiBudgetAvailable } from '@/lib/http/ai-budget-context';
 // AI 생성 이후 출력 경로 — 양식 채우기(DOCX/HWPX)·DOCX 템플릿·XLSX/PPTX 렌더 → Storage 업로드 → 응답
 // 각 경로는 해당하지 않으면 null 을 반환하고, 해당하면 반드시 응답을 반환한다.
 import { NextResponse } from 'next/server';
@@ -90,6 +91,7 @@ async function persistAndRespond(
       ...getExtra?.(),
     }, { status: 201 });
   } catch (e) {
+    assertAiBudgetAvailable(e);
     return failureResponse(e, logLabel, failMessage);
   }
 }
@@ -117,6 +119,7 @@ export async function respondDocxFormData(ctx: OutputContext, generationResult: 
       rendered = { ...rendered, buffer: collapseWorklogNextPlanRows(rendered.buffer) };
     }
   } catch (e) {
+    assertAiBudgetAvailable(e);
     return failureResponse(e, '[generate] DOCX FormData render error:', 'DOCX 템플릿 구조에 맞춘 렌더링에 실패했습니다. 템플릿 필드 또는 양식 구조를 확인해주세요.');
   }
   return persistAndRespond(ctx, rendered, () => generationResult.markdown?.trim() || `[DOCX 양식 채우기] ${templateName}`,
@@ -152,6 +155,7 @@ export async function respondDocxTemplate(ctx: OutputContext, generationResult: 
   try {
     rendered = await renderDocument(generationResult, theme);
   } catch (e) {
+    assertAiBudgetAvailable(e);
     return failureResponse(e, '[generate] DOCX template render error:', 'DOCX 템플릿 구조에 맞춘 렌더링에 실패했습니다. 템플릿 필드 또는 양식 구조를 확인해주세요.');
   }
   return persistAndRespond(ctx, rendered, () => generationResult.markdown?.trim() || `[DOCX 템플릿 기반] ${ctx.templateName}`,

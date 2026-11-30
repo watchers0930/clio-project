@@ -37,6 +37,7 @@ export function SettingsPageShell({ initialTab = 'departments', gmailSuccess, gm
   const [departments, setDepartments] = useState<Department[]>([]);
   const [users, setUsers] = useState<UserItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [usersStatus, setUsersStatus] = useState<'loading' | 'error' | 'ready'>('loading');
 
   const [showDeptModal, setShowDeptModal] = useState(false);
   const [editDept, setEditDept] = useState<Department | null>(null);
@@ -76,17 +77,25 @@ export function SettingsPageShell({ initialTab = 'departments', gmailSuccess, gm
     }
   }, []);
 
+  // 사용자 탭은 관리자 전용이라 관리자일 때만 불러온다. 비활성 계정도 재활성화할 수 있게 includeInactive=1(서버가 관리자만 허용)
   const loadUsers = useCallback(async () => {
+    if (!isAdmin) return;
+    setUsersStatus('loading');
     try {
-      const res = await fetch('/api/users');
-      if (res.ok) {
-        const json = await res.json();
-        setUsers(json.data ?? []);
+      const res = await fetch('/api/users?includeInactive=1');
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.data) {
+        setUsers(json.data);
+        setUsersStatus('ready');
+      } else {
+        console.error('[settings] users load:', res.status, json?.error);
+        setUsersStatus('error');
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      console.error('[settings] users load error:', err);
+      setUsersStatus('error');
     }
-  }, []);
+  }, [isAdmin]);
 
   const {
     pendingChanges, savingUserId,
@@ -99,8 +108,11 @@ export function SettingsPageShell({ initialTab = 'departments', gmailSuccess, gm
   } = useUserManagement(loadUsers, openConfirm, closeConfirm);
 
   useEffect(() => {
-    Promise.all([loadDepartments(), loadUsers()]).finally(() => setLoading(false));
-  }, [loadDepartments, loadUsers]);
+    loadDepartments().finally(() => setLoading(false));
+  }, [loadDepartments]);
+
+  // 로그인 정보 복원 뒤 관리자로 확인되면 그때 불러온다(부서 목록을 다시 부르지 않도록 분리)
+  useEffect(() => { void loadUsers(); }, [loadUsers]);
 
   const openDeptModal = (dept?: Department) => {
     setEditDept(dept ?? null);
@@ -211,6 +223,8 @@ export function SettingsPageShell({ initialTab = 'departments', gmailSuccess, gm
       {tab === 'users' && isAdmin && (
         <div>
         <UsersSection
+          status={usersStatus}
+          onRetry={() => { void loadUsers(); }}
           users={users}
           departments={departments}
           pendingChanges={pendingChanges}

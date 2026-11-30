@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { ApiResponse, LoginResponse } from '@/lib/supabase/types';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { SESSION_USER_COLUMNS, toSessionUser } from '@/lib/users/user-columns';
 
 const INACTIVE_ACCOUNT_MESSAGE = '비활성화된 계정입니다. 관리자에게 문의해주세요.';
 const UNREGISTERED_ACCOUNT_MESSAGE = '등록되지 않은 계정입니다. 관리자에게 문의해주세요.';
@@ -63,7 +64,7 @@ export async function POST(request: NextRequest) {
     // users 테이블에서 프로필 조회
     const { data: profile } = await supabase
       .from('users')
-      .select('*')
+      .select(SESSION_USER_COLUMNS)
       .eq('id', authData.user.id)
       .single();
 
@@ -79,7 +80,8 @@ export async function POST(request: NextRequest) {
       return denied;
     }
 
-    const user = profile;
+    // 로그인 응답도 내 정보(/api/auth/me)와 같은 필드만 — 예전엔 users 행 전체(잠금 해시·주민번호 포함)를 그대로 보냈다
+    const user = toSessionUser(profile);
 
     // 응답 생성 후 쿠키 설정
     const response = NextResponse.json<ApiResponse<LoginResponse>>({

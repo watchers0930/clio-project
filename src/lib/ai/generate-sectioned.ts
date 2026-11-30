@@ -1,7 +1,8 @@
+import { assertAiBudgetAvailable } from '@/lib/http/ai-budget-context';
 // 제안서·사업계획서 섹션별 병렬 분할 생성 — 섹션마다 AI 호출 후 하나의 마크다운으로 결합
 import { generateText } from 'ai';
-import { openai } from '@ai-sdk/openai';
-import { google } from '@ai-sdk/google';
+import { openai } from '@/lib/ai/budgeted-models';
+import { google } from '@/lib/ai/budgeted-models';
 import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { MAX_CONTEXT_CHARS } from './generate-shared';
 
@@ -99,7 +100,7 @@ export async function generateProposalBySections(params: {
     ].filter(Boolean).join('\n\n');
 
     try {
-      const { text } = await generateText({
+      const { text } = await generateText({ maxRetries: 0,
         model,
         system: sectionSystem,
         prompt: sectionUser,
@@ -111,6 +112,7 @@ export async function generateProposalBySections(params: {
       else if (result.startsWith('```')) result = result.replace(/^```\w*\s*\n?/, '').replace(/\n?```\s*$/, '');
       return { title: section.title, content: result };
     } catch (err) {
+      assertAiBudgetAvailable(err);
       console.error(`[proposal-sections] ${section.title} failed:`, err);
       return { title: section.title, content: section.prompt };
     }
@@ -131,9 +133,9 @@ async function generateSectionWithRetry(
   ];
 
   for (const { provider, create } of models) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 1; attempt++) {
       try {
-        const { text } = await generateText({
+        const { text } = await generateText({ maxRetries: 0,
           model: create(),
           system: sectionSystem,
           prompt: sectionUser,
@@ -146,6 +148,7 @@ async function generateSectionWithRetry(
         if (result.length > 50) return result;
         console.warn(`[business-plan-sections] ${sectionTitle}: ${provider} attempt ${attempt + 1} returned short text (${result.length} chars)`);
       } catch (err) {
+        assertAiBudgetAvailable(err);
         console.error(`[business-plan-sections] ${sectionTitle}: ${provider} attempt ${attempt + 1} failed:`, err);
       }
     }

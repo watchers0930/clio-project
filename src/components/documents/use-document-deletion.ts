@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import { csrfFetch } from '@/hooks/csrf-client';
 import type { DocumentItem as Document } from '@/components/documents/page-types';
 import type { useToast } from '@/components/ui/toast';
+import { readDeleteError, summarizeDeleteFailures } from '@/lib/documents/delete-error-message';
 
 interface UseDocumentDeletionParams {
   docs: Document[];
@@ -32,8 +33,7 @@ export function useDocumentDeletion({
         setDocs((prev) => prev.filter((doc) => doc.id !== id));
         setSelectedDocIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
       } else {
-        const data = await res.json().catch(() => null);
-        toast.error(data?.error ?? '문서를 삭제하지 못했습니다.');
+        toast.error(await readDeleteError(res, '문서를 삭제하지 못했습니다.'));
       }
     } catch {
       toast.error('네트워크 오류로 문서를 삭제하지 못했습니다.');
@@ -46,17 +46,16 @@ export function useDocumentDeletion({
       try {
         const res = await csrfFetch(`/api/documents?id=${id}`, { method: 'DELETE' });
         if (res.ok) return { id, error: null };
-        const data = await res.json().then((d) => d as { error?: string } | null, () => null);
-        return { id, error: data?.error ?? '문서를 삭제하지 못했습니다.' };
+        return { id, error: await readDeleteError(res, '문서를 삭제하지 못했습니다.') };
       } catch {
         return { id, error: '네트워크 오류로 문서를 삭제하지 못했습니다.' };
       }
     }));
     const deleted = new Set(results.filter((r) => !r.error).map((r) => r.id));
     setDocs((prev) => prev.filter((doc) => !deleted.has(doc.id)));
-    const failed = results.filter((r) => r.error);
+    const failed = results.filter((r): r is { id: string; error: string } => r.error !== null);
     setSelectedDocIds(new Set(failed.map((r) => r.id)));
-    if (failed.length > 0) toast.error(`${failed.length}개 문서를 삭제하지 못했습니다. ${failed[0].error}`);
+    if (failed.length > 0) toast.error(summarizeDeleteFailures(failed.map((r) => r.error), '문서를'));
   };
 
   const handleBulkDelete = () => {
