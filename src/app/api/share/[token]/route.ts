@@ -12,8 +12,18 @@ import { verifyLinkPassword } from '@/lib/share/link-password';
 import { getExternalShareRight } from '@/lib/share/share-rights';
 import { isShareResourceId, isShareResourceType } from '@/lib/share/share-request';
 
-// 비밀번호 시도 한도 — 링크별(키=링크 id, 072 consume_rate_limit 재사용). 정답 시도도 센다(먼저 세야 대입을 막음)
+// 비밀번호 '틀린' 시도 한도 — 링크별(키=링크 id, 072 consume_rate_limit 재사용). 정답은 세지 않는다(여러 수신자가 정상 열람해도 안 잠기게).
+// 검증 전에 초과 여부를 읽고(초과면 비교 자체를 안 함), 틀렸을 때만 차감한다.
 const PASSWORD_ATTEMPTS = { limit: 10, windowSeconds: 900 };
+const PASSWORD_BUCKET = 'share:password';
+
+function tooManyAttempts(resetAt: string) {
+  const seconds = Math.max(1, Math.ceil((Date.parse(resetAt) - Date.now()) / 1000));
+  return NextResponse.json(
+    { error: '비밀번호 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.' },
+    { status: 429, headers: { 'Retry-After': String(seconds) } },
+  );
+}
 
 /** 비밀번호는 URL 이 아니라 헤더로(접근 로그·브라우저 기록에 남지 않게). 한글은 encodeURIComponent 로 온다 */
 function readPassword(request: NextRequest): string | null {
@@ -28,8 +38,18 @@ function readPassword(request: NextRequest): string | null {
  */
 export async function GET(
   request: NextRequest,
-  { params }: { params: Promise<{ token: string }> },
+  context: { params: Promise<{ token: string }> },
 ) {
+  // 헤더(비밀번호)에 따라 응답이 달라지는 공개 응답 — 어떤 중간 캐시에도 남기지 않는다
+  const res = await getShared(request, context);
+  res.headers.set('Cache-Control', 'no-store, private');
+  return res;
+}
+
+async function getShared(
+  request: NextRequest,
+  { params }: { params: Promise<{ token: string }> },
+): Promise<NextResponse> {
   try {
     const { token } = await params;
     const password = readPassword(request);
@@ -81,18 +101,30 @@ export async function GET(
       if (!password) {
         return NextResponse.json({ error: '비밀번호가 필요합니다.', needPassword: true }, { status: 401 });
       }
-      try {
-        await consumeBudget(admin, link.id, 'share:password', PASSWORD_ATTEMPTS);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 429) {
-          return NextResponse.json(
-            { error: '비밀번호 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.' },
-            { status: 429, headers: err.extra.headers },
-          );
-        }
-        return NextResponse.json({ error: '잠시 후 다시 시도해 주세요.' }, { status: 503 });
+      // api_rate_limits 는 생성 타입에 없는 서버 전용 테이블(072) — 읽는 칼럼만 명시
+      const { data: attemptsRow, error: attemptsError } = await admin
+        .from('api_rate_limits')
+        .select('used, reset_at')
+        .eq('user_id', link.id)
+        .eq('bucket', PASSWORD_BUCKET)
+        .maybeSingle();
+      const attempts = attemptsRow as { used: number; reset_at: string } | null;
+      if (attemptsError) return NextResponse.json({ error: '잠시 후 다시 시도해 주세요.' }, { status: 503 });
+      if (attempts && attempts.used >= PASSWORD_ATTEMPTS.limit && Date.parse(attempts.reset_at) > Date.now()) {
+        return tooManyAttempts(attempts.reset_at);
       }
       if (!(await verifyLinkPassword(password, link.password_hash))) {
+        try {
+          await consumeBudget(admin, link.id, PASSWORD_BUCKET, PASSWORD_ATTEMPTS);
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 429) {
+            return NextResponse.json(
+              { error: '비밀번호 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.' },
+              { status: 429, headers: err.extra.headers },
+            );
+          }
+          return NextResponse.json({ error: '잠시 후 다시 시도해 주세요.' }, { status: 503 });
+        }
         return NextResponse.json({ error: '비밀번호가 올바르지 않습니다.', needPassword: true }, { status: 401 });
       }
     }

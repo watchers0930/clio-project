@@ -5,8 +5,8 @@ import { parseShareCreate } from './share-request';
 const ID = '0f13b768-1234-4abc-8def-0123456789ab';
 
 test('정상 요청 — 공유 창이 보내는 형태', () => {
-  assert.deepEqual(parseShareCreate({ resourceType: 'document', resourceId: ID, title: '계약서', expiresInDays: 7, password: 'pw' }), {
-    resourceType: 'document', resourceId: ID, title: '계약서', expiresInDays: 7, password: 'pw',
+  assert.deepEqual(parseShareCreate({ resourceType: 'document', resourceId: ID, title: '계약서', expiresInDays: 7, password: 'pw-1130' }), {
+    resourceType: 'document', resourceId: ID, title: '계약서', expiresInDays: 7, password: 'pw-1130',
   });
   // 만료 없음·비밀번호 없음은 필드를 빼고 보낸다
   assert.deepEqual(parseShareCreate({ resourceType: 'file', resourceId: ID }), {
@@ -39,5 +39,8 @@ test('제목·비밀번호 형식', () => {
   assert.equal(typeof long === 'object' && long.title?.length, 200, '긴 파일명은 잘라서 허용');
   assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, title: 3 }), 'string');
   assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, password: { $ne: '' } }), 'string');
-  assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, password: 'p'.repeat(101) }), 'string');
+  assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, password: 'p'.repeat(73) }), 'string', '72바이트 초과');
+  assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, password: '가'.repeat(25) }), 'string', '한글 25자=75바이트');
+  assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, password: '12345' }), 'string', '6자 미만');
+  assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, password: '123456' }), 'object');
 });
