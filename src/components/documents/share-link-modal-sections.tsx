@@ -46,6 +46,9 @@ interface ExternalShareSectionProps {
   creating: boolean;
   /** 새 외부 링크를 만들 수 있는가(작성자·업로더·관리자). false 면 만들기 대신 안내. null=확인 중 */
   canCreate: boolean | null;
+  /** 만들 수 있는지 확인하지 못함(목록 조회 실패·판정 실패) — 버튼만 잠그지 말고 사유와 재시도를 보인다 */
+  canCreateCheckFailed: boolean;
+  onRetryCheck: () => void;
   expiresInDays: string;
   password: string;
   onChangeExpires: (value: string) => void;
@@ -60,6 +63,8 @@ export function ExternalShareSection({
   copied,
   creating,
   canCreate,
+  canCreateCheckFailed,
+  onRetryCheck,
   expiresInDays,
   password,
   onChangeExpires,
@@ -68,6 +73,14 @@ export function ExternalShareSection({
   onCopyLink,
   onResetResult,
 }: ExternalShareSectionProps) {
+  if (canCreateCheckFailed && !result) {
+    return (
+      <div className="flex items-center justify-between gap-3 px-6 py-5 text-sm text-foreground-secondary">
+        외부 링크를 만들 수 있는지 확인하지 못했습니다.
+        <button type="button" onClick={onRetryCheck} className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs text-foreground hover:bg-surface-secondary">다시 시도</button>
+      </div>
+    );
+  }
   if (canCreate === false && !result) {
     return (
       <p className="px-6 py-5 text-sm text-foreground-secondary">

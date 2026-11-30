@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
     const right = await getExternalShareRight(resourceType, resourceId, authUserId);
     if (right === 'missing') return NextResponse.json({ error: '공유할 대상을 찾을 수 없습니다.' }, { status: 404 });
     if (right !== 'ok') {
-      return NextResponse.json({ error: '외부 링크는 작성자(업로더)나 관리자만 만들 수 있습니다.' }, { status: 403 });
+      return NextResponse.json({ error: '외부 공유할 수 없는 대상입니다. 외부 링크는 작성자(업로더)나 관리자만 만들 수 있고, 메일은 받은 본인만 공유할 수 있습니다.' }, { status: 403 });
     }
 
     const token = generateToken();

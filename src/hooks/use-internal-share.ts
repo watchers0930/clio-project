@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useToast } from '@/components/ui/toast';
 import { csrfFetch } from '@/hooks/csrf-client';
 import type { InternalShareItem, ShareDepartment, ShareUser } from '@/components/documents/share-link-modal-sections';
 
@@ -21,6 +22,9 @@ export function useInternalShare(resourceType: 'document' | 'file', resourceId: 
   const [denied, setDenied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [removingShareId, setRemovingShareId] = useState<string | null>(null);
+  const toast = useToast();
+  // 빠른 연속 클릭 — state 는 다음 렌더까지 안 바뀌므로 ref 로 같은 요청 중복을 막는다
+  const busy = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,13 +54,14 @@ export function useInternalShare(resourceType: 'document' | 'file', resourceId: 
   }, [shareUrl]);
 
   const grant = useCallback(async () => {
-    if (submitting) return;
+    if (busy.current) return;
     const payload = targetType === 'user' ? { userId: selectedUserId } : { departmentId: selectedDepartmentId };
     if (!payload.userId && !payload.departmentId) {
-      alert(targetType === 'user' ? '공유할 사용자를 선택하세요.' : '공유할 부서를 선택하세요.');
+      toast.error(targetType === 'user' ? '공유할 사용자를 선택하세요.' : '공유할 부서를 선택하세요.');
       return;
     }
 
+    busy.current = true;
     setSubmitting(true);
     try {
       const res = await csrfFetch(shareUrl, {
@@ -66,7 +71,7 @@ export function useInternalShare(resourceType: 'document' | 'file', resourceId: 
       });
       const data = await res.json();
       if (!data.success) {
-        alert(data.error ?? '내부 공유 실패');
+        toast.error(data.error ?? '내부 공유에 실패했습니다.');
         return;
       }
       const refreshData = await (await fetch(shareUrl)).json();
@@ -74,29 +79,32 @@ export function useInternalShare(resourceType: 'document' | 'file', resourceId: 
       setSelectedUserId('');
       setSelectedDepartmentId('');
     } catch {
-      alert('내부 공유 중 오류가 발생했습니다.');
+      toast.error('내부 공유 중 오류가 발생했습니다.');
     } finally {
+      busy.current = false;
       setSubmitting(false);
     }
-  }, [submitting, targetType, selectedUserId, selectedDepartmentId, shareUrl]);
+  }, [targetType, selectedUserId, selectedDepartmentId, shareUrl, toast]);
 
   const remove = useCallback(async (permissionId: string) => {
-    if (removingShareId) return;
+    if (busy.current) return;
+    busy.current = true;
     setRemovingShareId(permissionId);
     try {
       const res = await csrfFetch(`${shareUrl}?permissionId=${permissionId}`, { method: 'DELETE' });
       const data = await res.json();
       if (!data.success) {
-        alert(data.error ?? '공유 해제 실패');
+        toast.error(data.error ?? '공유 해제에 실패했습니다.');
         return;
       }
       setInternalShares((prev) => prev.filter((item) => item.id !== permissionId));
     } catch {
-      alert('공유 해제 중 오류가 발생했습니다.');
+      toast.error('공유 해제 중 오류가 발생했습니다.');
     } finally {
+      busy.current = false;
       setRemovingShareId(null);
     }
-  }, [removingShareId, shareUrl]);
+  }, [shareUrl, toast]);
 
   return {
     targetType, setTargetType, selectedUserId, setSelectedUserId, selectedDepartmentId, setSelectedDepartmentId,

@@ -79,7 +79,9 @@ async function getShared(
       ? await getExternalShareRight(link.resource_type, link.resource_id, link.created_by)
       : 'missing';
     if (right !== 'ok') {
-      const { data: removed } = await admin.from('shared_links').delete().eq('id', link.id).select('id');
+      const { data: removed, error: removeError } = await admin.from('shared_links').delete().eq('id', link.id).select('id');
+      // 지우지 못해도 404 는 그대로(다음 조회 때 다시 시도) — 원인 추적용 로그만
+      if (removeError) console.error('[share/token/GET] auto-revoke delete', removeError.message);
       if (removed?.length) {
         await recordAuditEvent(admin, {
           userId: null,
