@@ -14,7 +14,7 @@ interface ServerRenderTarget {
 // 빌트인 양식(template_id가 FK 제약으로 null 저장되는)을 제목으로 식별.
 // download inline 렌더가 제목으로 번들을 복원하므로 이 문서도 서버 양식 렌더 대상이다.
 // 업무일지는 입력값 편집·서버 inline 렌더 대상이므로 판별에 포함한다(기존 누락 보완).
-export const BUILTIN_FORM_TITLE_RE = /주간\s*업무|품의서|휴가원|재직\s*증명서|근로계약서|업무\s*일지|업무일지/;
+export const BUILTIN_FORM_TITLE_RE = /주간\s*업무|품의서|휴가원|재직\s*증명서|근로계약서|주식\s*양수도\s*계약서|업무\s*일지|업무일지/;
 const EMBEDDED_INPUTS_RE = /^<!--(?:PROPOSAL_INPUTS|DOCUMENT_INPUTS):/;
 
 interface ServerRenderedPreview {

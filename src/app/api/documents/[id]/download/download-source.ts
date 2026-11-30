@@ -2,7 +2,7 @@
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { checkRowStoragePath } from '@/lib/storage/files-bucket';
 import { canViewAllWeeklyReports } from '@/lib/permissions';
-import { isCompanyIssuedTemplateName, loadCompanySealBuffer } from '@/lib/settings/company-seal';
+import { isCompanyIssuedTemplateName, isPartySignedTemplateName, loadCompanySealBuffer } from '@/lib/settings/company-seal';
 import { parseTemplateBundle, type TemplateBundle } from '@/lib/templates/template-schema';
 import { resolveBuiltinTemplateBundle, resolveBuiltinTemplateBundleByName } from '@/lib/templates/builtin';
 import { renderProposalDocumentHtml } from '@/lib/templates/proposal-render';
@@ -190,7 +190,8 @@ export async function loadDownloadContext(
     : '';
 
   return {
-    signatureBuffer,
+    // 당사자 서명 문서는 작성자 서명을 어떤 경로(PDF 덧붙임·DOCX/HWPX 주입·미리보기)에도 넣지 않는다 — 출발점에서 비운다
+    signatureBuffer: isPartySignedTemplateName(templateName) ? null : signatureBuffer,
     signerName,
     templateBundle,
     templateName,

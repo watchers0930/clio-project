@@ -22,6 +22,7 @@ export const TEMPLATE_ICONS: Record<string, string> = {
   '휴가원': '🌴',
   '품의서': '🗂️',
   '표준근로계약서': '📋',
+  '주식양수도계약서': '🤝',
 };
 
 /** 템플릿 표시 순서 (여기 없는 항목은 뒤에 이름순 정렬) */
@@ -31,6 +32,7 @@ export const TEMPLATE_DISPLAY_ORDER: string[] = [
   '업무협약서(MOU)',
   '재직증명서',
   '표준근로계약서',
+  '주식양수도계약서',
   '휴가원',
   '품의서',
   '주간업무',

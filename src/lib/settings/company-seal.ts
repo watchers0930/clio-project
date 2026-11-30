@@ -2,10 +2,19 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { isEmploymentCertificateTemplateName } from '@/lib/templates/employment-certificate';
 import { isStandardLaborContractTemplateName } from '@/lib/templates/standard-labor-contract';
+import { isShareTransferTemplateName } from '@/lib/templates/share-transfer';
 
 /** 회사가 발급하는 문서(재직증명서·근로계약서) — signature_image_src 가 '회사 직인' 자리다 */
 export function isCompanyIssuedTemplateName(templateName: string | null | undefined): boolean {
   return isEmploymentCertificateTemplateName(templateName) || isStandardLaborContractTemplateName(templateName);
+}
+
+/**
+ * 당사자가 직접 서명·날인하는 문서(주식양수도계약서 등) — 작성자(로그인 직원) 서명도 회사 직인도 넣지 않는다.
+ * 문서 작성자는 계약 당사자가 아니므로, 서명 칸은 빈칸 '(서명 또는 인)'으로 남긴다.
+ */
+export function isPartySignedTemplateName(templateName: string | null | undefined): boolean {
+  return isShareTransferTemplateName(templateName);
 }
 
 /**

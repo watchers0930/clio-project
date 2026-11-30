@@ -19,11 +19,17 @@ import {
   WEEKLY_REPORT_TEMPLATE_NAME,
 } from '@/lib/templates/weekly-report';
 import {
+  createShareTransferTemplateBundle,
+  SHARE_TRANSFER_TEMPLATE_NAME,
+  SHARE_TRANSFER_TEMPLATE_DESCRIPTION,
+} from '@/lib/templates/share-transfer';
+import {
   BUILTIN_EMPLOYMENT_CERTIFICATE_TEMPLATE_ID,
   BUILTIN_LEAVE_APPLICATION_TEMPLATE_ID,
   BUILTIN_APPROVAL_REQUEST_TEMPLATE_ID,
   BUILTIN_STANDARD_LABOR_CONTRACT_TEMPLATE_ID,
   BUILTIN_WEEKLY_REPORT_TEMPLATE_ID,
+  BUILTIN_SHARE_TRANSFER_TEMPLATE_ID,
 } from '@/lib/templates/builtin';
 import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { templateBundleFields, type TemplateListItem } from './template-io';
@@ -34,6 +40,7 @@ const BUILTIN_TEMPLATES: ReadonlyArray<{ id: string; name: string; description: 
   { id: BUILTIN_LEAVE_APPLICATION_TEMPLATE_ID, name: LEAVE_APPLICATION_TEMPLATE_NAME, description: '휴가 신청서 (남은 휴가일수 자동계산)', createBundle: createLeaveApplicationTemplateBundle },
   { id: BUILTIN_APPROVAL_REQUEST_TEMPLATE_ID, name: APPROVAL_REQUEST_TEMPLATE_NAME, description: '기안–검토–승인 결재란 품의서 (기안자 전자서명)', createBundle: createApprovalRequestTemplateBundle },
   { id: BUILTIN_STANDARD_LABOR_CONTRACT_TEMPLATE_ID, name: STANDARD_LABOR_CONTRACT_TEMPLATE_NAME, description: '고용노동부 표준근로계약서(기간의 정함이 없는 경우)', createBundle: createStandardLaborContractTemplateBundle },
+  { id: BUILTIN_SHARE_TRANSFER_TEMPLATE_ID, name: SHARE_TRANSFER_TEMPLATE_NAME, description: SHARE_TRANSFER_TEMPLATE_DESCRIPTION, createBundle: createShareTransferTemplateBundle },
   { id: BUILTIN_WEEKLY_REPORT_TEMPLATE_ID, name: WEEKLY_REPORT_TEMPLATE_NAME, description: '담당–팀장–대표 결재란 주간업무 보고 (작성자 전자서명)', createBundle: createWeeklyReportTemplateBundle },
 ];
 

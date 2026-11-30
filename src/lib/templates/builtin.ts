@@ -22,6 +22,12 @@ import {
   isStandardLaborContractTemplateName,
 } from '@/lib/templates/standard-labor-contract';
 import {
+  createShareTransferTemplateBundle,
+  SHARE_TRANSFER_TEMPLATE_NAME,
+  isShareTransferTemplateName,
+  SHARE_TRANSFER_TEMPLATE_DESCRIPTION,
+} from '@/lib/templates/share-transfer';
+import {
   createWeeklyReportTemplateBundle,
   WEEKLY_REPORT_TEMPLATE_NAME,
   isWeeklyReportTemplateName,
@@ -38,6 +44,7 @@ export const BUILTIN_APPROVAL_REQUEST_TEMPLATE_ID = '__builtin_approval_request_
 export const BUILTIN_STANDARD_LABOR_CONTRACT_TEMPLATE_ID = '__builtin_standard_labor_contract__';
 export const BUILTIN_WORKLOG_TEMPLATE_ID = '__builtin_worklog__';
 export const BUILTIN_WEEKLY_REPORT_TEMPLATE_ID = '__builtin_weekly_report__';
+export const BUILTIN_SHARE_TRANSFER_TEMPLATE_ID = '__builtin_share_transfer__';
 
 type BuiltinTemplateRecord = Pick<
   DbTemplate,
@@ -78,6 +85,14 @@ export function resolveBuiltinTemplate(
         name: STANDARD_LABOR_CONTRACT_TEMPLATE_NAME,
         content: JSON.stringify(createStandardLaborContractTemplateBundle()),
         description: '고용노동부 표준근로계약서(기간의 정함이 없는 경우)',
+        placeholders: [],
+        template_file_id: null,
+      };
+    case BUILTIN_SHARE_TRANSFER_TEMPLATE_ID:
+      return {
+        name: SHARE_TRANSFER_TEMPLATE_NAME,
+        content: JSON.stringify(createShareTransferTemplateBundle()),
+        description: SHARE_TRANSFER_TEMPLATE_DESCRIPTION,
         placeholders: [],
         template_file_id: null,
       };
@@ -132,5 +147,6 @@ export function resolveBuiltinTemplateBundleByName(
   else if (isApprovalRequestTemplateName(name)) id = BUILTIN_APPROVAL_REQUEST_TEMPLATE_ID;
   else if (isWeeklyReportTemplateName(name)) id = BUILTIN_WEEKLY_REPORT_TEMPLATE_ID;
   else if (isWorklogTemplateName(name)) id = BUILTIN_WORKLOG_TEMPLATE_ID;
+  else if (isShareTransferTemplateName(name)) id = BUILTIN_SHARE_TRANSFER_TEMPLATE_ID;
   return id ? resolveBuiltinTemplateBundle(id) : null;
 }

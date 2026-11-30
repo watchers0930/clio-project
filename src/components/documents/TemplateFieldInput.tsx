@@ -13,7 +13,7 @@ interface TemplateField {
   aiAssist?: boolean;
   options?: string[];
   showWhen?: { field: string; equals?: string; notEquals?: string };
-  format?: 'currency' | 'phone';
+  format?: 'currency' | 'phone' | 'integer';
 }
 
 interface TemplateFieldInputProps {
@@ -76,8 +76,9 @@ export function TemplateFieldInput({ field, value, onChange, extracted }: Templa
             <option key={option} value={option}>{option}</option>
           ))}
         </select>
-      ) : field.format === 'currency' ? (
-        <div>
+      ) : field.format === 'currency' || field.format === 'integer' ? (
+        // 금액 한글 병기 안내는 입력칸과 붙지 않게 gap 으로 띄운다(전역 * 리셋 때문에 mt-* 는 0이 된다)
+        <div className="flex flex-col gap-1.5">
           <input
             type="text"
             inputMode="numeric"
@@ -91,8 +92,8 @@ export function TemplateFieldInput({ field, value, onChange, extracted }: Templa
             placeholder={field.placeholder}
             className="w-full px-4 py-2.5 rounded-xl border border-border bg-white text-sm text-foreground placeholder:text-foreground-quaternary focus:outline-none focus:ring-2 focus:ring-primary"
           />
-          {(value ?? '').replace(/[^0-9]/g, '') && (
-            <p className="mt-1 text-xs text-primary">{formatSalaryAmount(value ?? '')}</p>
+          {field.format === 'currency' && (value ?? '').replace(/[^0-9]/g, '') && (
+            <p className="text-xs text-primary">{formatSalaryAmount(value ?? '')}</p>
           )}
         </div>
       ) : field.format === 'phone' ? (

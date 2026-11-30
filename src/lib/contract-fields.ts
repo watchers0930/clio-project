@@ -1,3 +1,5 @@
+import { isStandardLaborContractTemplateName } from '@/lib/templates/standard-labor-contract';
+import { isShareTransferTemplateName } from '@/lib/templates/share-transfer';
 /**
  * 계약서 템플릿 입력 필드 정의
  * 계약서 템플릿 선택 시 Step 3에 구조화된 입력 폼 표시
@@ -21,9 +23,9 @@ export interface ContractSchema {
 
 /** 계약서 템플릿인지 판별 */
 export function isContractTemplate(name: string): boolean {
-  // 표준근로계약서는 재직증명서와 동일한 빌트인 html-template로 처리하므로
-  // 구조화 계약서 스키마(CONTRACT_SCHEMAS) 경로에서 제외한다.
-  if (name.includes('근로계약서')) return false;
+  // 표준근로계약서·주식양수도계약서는 빌트인 html-template(A4 양식)로 처리하므로
+  // 구조화 계약서 스키마(CONTRACT_SCHEMAS)·HWPX 강제 경로에서 제외한다.
+  if (isStandardLaborContractTemplateName(name) || isShareTransferTemplateName(name)) return false;
   return name.includes('계약서') || name.includes('계약');
 }
 
