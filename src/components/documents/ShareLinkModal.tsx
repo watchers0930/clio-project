@@ -4,6 +4,7 @@ import { csrfFetch } from '@/hooks/csrf-client';
 import { useEffect, useState } from 'react';
 import { useShareLinks } from '@/hooks/use-share-links';
 import { useInternalShare } from '@/hooks/use-internal-share';
+import { useToast } from '@/components/ui/toast';
 import { ShareLinkList } from '@/components/documents/share-link-list';
 import {
   ExternalShareSection,
@@ -40,6 +41,7 @@ export function ShareLinkModal({
   const [sendingReviewRequest, setSendingReviewRequest] = useState(false);
   // 이 문서로 만든 외부 공유 링크 목록·해제(유출된 링크를 끊을 수 있게)
   const shareLinks = useShareLinks(resourceType, resourceId);
+  const toast = useToast();
   const internal = useInternalShare(resourceType, resourceId);
 
   useEffect(() => {
@@ -94,10 +96,10 @@ export function ShareLinkModal({
         setResult(`${window.location.origin}${data.url}`);
         void shareLinks.reload(); // 새 링크를 목록에 바로 반영
       } else {
-        alert(data.error ?? '링크 생성 실패');
+        toast.error(data.error ?? '링크를 만들지 못했습니다.');
       }
     } catch {
-      alert('링크 생성 중 오류가 발생했습니다.');
+      toast.error('링크 생성 중 오류가 발생했습니다.');
     } finally {
       setCreating(false);
     }
@@ -114,7 +116,7 @@ export function ShareLinkModal({
   const sendReviewRequest = async () => {
     if (sendingReviewRequest) return;
     if (!selectedChannelId) {
-      alert('검토 요청을 보낼 채널을 선택하세요.');
+      toast.error('검토 요청을 보낼 채널을 선택하세요.');
       return;
     }
 
@@ -143,14 +145,14 @@ export function ShareLinkModal({
       const data = await res.json();
 
       if (!data.success) {
-        alert(data.error ?? '검토 요청 전송 실패');
+        toast.error(data.error ?? '검토 요청을 보내지 못했습니다.');
         return;
       }
 
-      alert('검토 요청을 전송했습니다.');
+      toast.success('검토 요청을 전송했습니다.');
       onClose();
     } catch {
-      alert('검토 요청 전송 중 오류가 발생했습니다.');
+      toast.error('검토 요청 전송 중 오류가 발생했습니다.');
     } finally {
       setSendingReviewRequest(false);
     }
@@ -249,6 +251,8 @@ export function ShareLinkModal({
             copied={copied}
             creating={creating}
             canCreate={shareLinks.canCreate}
+            canCreateCheckFailed={shareLinks.status === 'error' || (shareLinks.status === 'ready' && shareLinks.canCreate === null)}
+            onRetryCheck={() => { void shareLinks.reload(); }}
             expiresInDays={expiresInDays}
             password={password}
             onChangeExpires={setExpiresInDays}

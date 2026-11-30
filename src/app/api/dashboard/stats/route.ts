@@ -83,7 +83,9 @@ export async function GET(request: NextRequest) {
       admin
         .from('shared_links')
         .select('resource_id')
-        .eq('resource_type', 'document'),
+        .eq('resource_type', 'document')
+        // 만료된 링크는 '공유 중'으로 세지 않는다
+        .or(`expires_at.is.null,expires_at.gt."${new Date().toISOString()}"`),
     ]);
 
     const deptList = (r7.data ?? []) as Array<{ id: string; name: string }>;
