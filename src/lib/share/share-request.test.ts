@@ -35,7 +35,8 @@ test('만료 기간은 정수 1~365', () => {
 });
 
 test('제목·비밀번호 형식', () => {
-  assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, title: 'a'.repeat(201) }), 'string');
+  const long = parseShareCreate({ resourceType: 'file', resourceId: ID, title: 'a'.repeat(255) });
+  assert.equal(typeof long === 'object' && long.title?.length, 200, '긴 파일명은 잘라서 허용');
   assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, title: 3 }), 'string');
   assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, password: { $ne: '' } }), 'string');
   assert.equal(typeof parseShareCreate({ resourceType: 'document', resourceId: ID, password: 'p'.repeat(101) }), 'string');

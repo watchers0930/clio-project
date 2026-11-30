@@ -57,8 +57,8 @@ assert.equal((await as('service_role', '', insertSql('c'.repeat(32)))).length, 1
 await db.exec(`insert into public.shared_links(token, resource_type, resource_id, created_by) values ('${'d'.repeat(32)}', 'document', '${OTHER_DOC}', '${STAFF}')`);
 assert.equal((await as('service_role', '', 'select id from public.shared_links')).length, 1, 'service role select 가능'); checks++;
 
-const { rows } = await db.query(`select count(*)::int as n from information_schema.role_table_grants
-  where table_schema = 'public' and table_name = 'shared_links' and grantee in ('anon', 'authenticated')`);
-assert.equal(rows[0].n, 0, '확인 SQL: anon·authenticated 권한 0행'); checks++;
+const { rows } = await db.query(`select count(*)::int as n from unnest(array['anon','authenticated']) r, unnest(array['SELECT','INSERT','UPDATE','DELETE']) p
+  where has_table_privilege(r, 'public.shared_links', p)`);
+assert.equal(rows[0].n, 0, '확인 SQL: anon·authenticated 실효 권한 없음'); checks++;
 
 console.log(`check-share-links-sql: ${checks} checks passed`);

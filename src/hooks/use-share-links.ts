@@ -47,7 +47,8 @@ export function useShareLinks(resourceType: 'document' | 'file', resourceId: str
   /** 해제 — 성공하면 null, 실패하면 화면에 보일 사유 */
   const revoke = useCallback(async (token: string): Promise<string | null> => {
     setRevokingTokens((prev) => new Set(prev).add(token));
-    const drop = () => setLinks((prev) => prev.filter((l) => l.token !== token));
+    // 진행 중인 옛 목록 응답이 해제한 링크를 되살리지 않게 순번을 올린다
+    const drop = () => { requestSeq.current++; setLinks((prev) => prev.filter((l) => l.token !== token)); };
     try {
       const res = await csrfFetch(`/api/share/${encodeURIComponent(token)}`, { method: 'DELETE' });
       const json = await res.json().catch(() => null) as { error?: string } | null;

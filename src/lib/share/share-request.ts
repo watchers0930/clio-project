@@ -31,7 +31,8 @@ export function parseShareCreate(body: unknown): ShareCreateInput | string {
   if (!isShareResourceType(resourceType)) return '공유할 수 없는 대상입니다.';
   if (!isShareResourceId(resourceId)) return '리소스 정보가 올바르지 않습니다.';
 
-  if (title != null && (typeof title !== 'string' || title.length > MAX_TITLE)) return '제목이 올바르지 않습니다.';
+  // 제목은 화면이 파일명·메일 제목을 그대로 보낸다 — 길면 거부하지 않고 자른다
+  if (title != null && typeof title !== 'string') return '제목이 올바르지 않습니다.';
 
   let days: number | null = null;
   if (expiresInDays != null && expiresInDays !== 0) {
@@ -48,7 +49,7 @@ export function parseShareCreate(body: unknown): ShareCreateInput | string {
   return {
     resourceType,
     resourceId,
-    title: typeof title === 'string' && title.trim() ? title : null,
+    title: typeof title === 'string' && title.trim() ? title.slice(0, MAX_TITLE) : null,
     expiresInDays: days,
     password: typeof password === 'string' && password ? password : null,
   };

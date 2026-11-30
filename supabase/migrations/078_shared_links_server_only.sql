@@ -21,6 +21,6 @@ revoke all on public.shared_links from anon, authenticated;
 
 commit;
 
--- 적용 후 확인 SQL(0행이어야 함):
---   select grantee, privilege_type from information_schema.role_table_grants
---    where table_schema = 'public' and table_name = 'shared_links' and grantee in ('anon', 'authenticated');
+-- 적용 후 확인 SQL(실효 권한 — PUBLIC 부여·역할 상속까지, 전부 false 여야 함):
+--   select r, p, has_table_privilege(r, 'public.shared_links', p)
+--     from unnest(array['anon','authenticated']) r, unnest(array['SELECT','INSERT','UPDATE','DELETE']) p;
