@@ -1,11 +1,8 @@
 import { validateDocumentUpdate } from '@/schemas/document-update';
 import { userDocumentUpdateViolation } from '@/lib/documents/document-status';
-import { countLockedDocumentReferences, isLockedDocumentError, checkDocumentDeletion } from '@/lib/documents/locked-references';
-
-const LOCKED_ORIGIN_MESSAGE = '이 문서를 원본으로 하는 결재 중이거나 승인된 문서가 있어 삭제할 수 없습니다.';
+import { isLockedDocumentError } from '@/lib/documents/locked-references';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { NextRequest, NextResponse } from 'next/server';
-import { removeUnreferencedBlobs } from '@/lib/storage/blob-cleanup';
 import type { ApiResponse } from '@/lib/supabase/types';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
@@ -152,72 +149,4 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const mutation = await withMutation(_request);
-  if (mutation.error) return mutation.error;
-  try {
-    const { id } = await params;
-
-    const supabase = mutation.supabase;
-    if (!supabase) {
-      return NextResponse.json<ApiResponse>({ success: false, error: '데이터베이스가 설정되지 않았습니다.' }, { status: 503 });
-    }
-
-    const authUserId = mutation.userId;
-    if (!authUserId) {
-      return NextResponse.json<ApiResponse>({ success: false, error: '인증이 필요합니다.' }, { status: 401 });
-    }
-
-    const roleInfo = await getUserRoleInfo(supabase, authUserId);
-    if (!roleInfo) {
-      return NextResponse.json<ApiResponse>({ success: false, error: '사용자 정보가 없습니다.' }, { status: 403 });
-    }
-
-    const canManage = await canManageDocument(supabase, authUserId, roleInfo.role, id);
-    if (!canManage) {
-      return NextResponse.json<ApiResponse>({ success: false, error: '문서 삭제 권한이 없습니다.' }, { status: 403 });
-    }
-
-    // 결재 잠금 버전·파생 문서의 원본은 삭제 불가(연쇄 SET NULL이 052 트리거에 걸림)
-    const lockedChildren = await countLockedDocumentReferences(createAdminSupabaseClient(), ['parent_id', 'origin_document_id'], id);
-    if (lockedChildren > 0) {
-      return NextResponse.json<ApiResponse>({ success: false, error: LOCKED_ORIGIN_MESSAGE }, { status: 409 });
-    }
-
-    const { data: target } = await createAdminSupabaseClient().from('documents').select('storage_path, status').eq('id', id).maybeSingle();
-    // 결재중·승인 문서(결재 건 포함)는 관리자만 삭제 — DB 트리거 069 와 같은 규칙
-    const blocked = await checkDocumentDeletion(createAdminSupabaseClient(), [{ id, status: target?.status ?? null }], roleInfo.role);
-    if (blocked) return NextResponse.json<ApiResponse>({ success: false, error: blocked.error }, { status: blocked.status });
-    const { error } = await supabase.from('documents').delete().eq('id', id);
-    if (error) {
-      // 069 트리거(동시에 결재가 상신된 경우) — 원본 잠금 문구가 아니라 관리자 전용 사유로 답한다
-      if (error.message?.includes('관리자만')) return NextResponse.json<ApiResponse>({ success: false, error: error.message }, { status: 403 });
-      if (isLockedDocumentError(error)) {
-        return NextResponse.json<ApiResponse>({ success: false, error: LOCKED_ORIGIN_MESSAGE }, { status: 409 });
-      }
-      console.error('[documents/[id]/DELETE]', error.message);
-      return NextResponse.json<ApiResponse>({ success: false, error: '문서 삭제에 실패했습니다.' }, { status: 500 });
-    }
-    await removeUnreferencedBlobs([target?.storage_path], 'document');
-
-    if (authUserId) {
-      await supabase.from('audit_logs').insert({
-        user_id: authUserId,
-        action: 'document.delete',
-        target_type: 'document',
-        target_id: id,
-        details: {},
-      }).then(() => {}, () => {});
-    }
-
-    return NextResponse.json<ApiResponse>({ success: true, data: { id } });
-  } catch {
-    return NextResponse.json<ApiResponse>(
-      { success: false, error: '문서 삭제 중 오류가 발생했습니다.' },
-      { status: 500 },
-    );
-  }
-}
+// 문서 삭제는 단건·일괄 모두 /api/documents?id= (documents/route.ts) 한 경로로만 한다 — 같은 규칙의 두 번째 구현이던 DELETE 는 호출처가 없어 제거(11-30)
