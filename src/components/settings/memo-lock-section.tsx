@@ -20,51 +20,40 @@ export function MemoLockSection() {
 
   useEffect(() => {
     fetch('/api/settings/memo-lock')
-      .then((r) => r.json())
-      .then((d) => setEnabled(d.enabled ?? false))
-      .catch(() => {})
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        // 상태 확인 실패를 '잠금 없음'으로 보이지 않게 한다
+        if (!r.ok) { toast.error(d.error ?? '메모 잠금 상태를 확인하지 못했습니다.'); return; }
+        setEnabled(d.enabled ?? false);
+      })
+      .catch(() => toast.error('메모 잠금 상태를 확인하지 못했습니다.'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [toast]);
 
   const save = async () => {
     if (mode === 'remove') {
       if (!currentPw) { toast.error('현재 비밀번호를 입력해주세요.'); return; }
       setSaving(true);
-      // 현재 비밀번호 검증
-      const verifyRes = await csrfFetch('/api/settings/memo-lock/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: currentPw }),
-      });
-      const verifyData = await verifyRes.json();
-      if (!verifyRes.ok) {
-        toast.error(verifyData.error ?? '요청을 처리하지 못했습니다. 새로고침 후 다시 시도해 주세요.');
-        setSaving(false);
-        return;
-      }
-      if (!verifyData.valid) {
-        toast.error('비밀번호가 올바르지 않습니다.');
-        setSaving(false);
-        return;
-      }
+      // 현재 비밀번호 확인은 서버가 한다(화면 확인만으로는 우회 가능했다)
       const res = await csrfFetch('/api/settings/memo-lock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: null }),
+        body: JSON.stringify({ password: null, currentPassword: currentPw }),
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         setEnabled(false);
         setMode('idle');
         setCurrentPw('');
         toast.success('메모 잠금이 해제되었습니다.');
       } else {
-        toast.error(data.error ?? '오류가 발생했습니다.');
+        toast.error(data.error ?? '요청을 처리하지 못했습니다. 새로고침 후 다시 시도해 주세요.');
       }
       setSaving(false);
       return;
     }
 
+    if (mode === 'change' && !currentPw) { toast.error('현재 비밀번호를 입력해주세요.'); return; }
     if (newPw.length < 4) { toast.error('비밀번호는 4자 이상이어야 합니다.'); return; }
     if (newPw !== confirmPw) { toast.error('비밀번호가 일치하지 않습니다.'); return; }
 
@@ -72,14 +61,15 @@ export function MemoLockSection() {
     const res = await csrfFetch('/api/settings/memo-lock', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: newPw }),
+      body: JSON.stringify({ password: newPw, currentPassword: mode === 'change' ? currentPw : undefined }),
     });
-    const data = await res.json();
-    if (data.success) {
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
       setEnabled(true);
       setMode('idle');
       setNewPw('');
       setConfirmPw('');
+      setCurrentPw('');
       toast.success('메모 잠금 비밀번호가 설정되었습니다.');
     } else {
       toast.error(data.error ?? '오류가 발생했습니다.');
@@ -129,7 +119,17 @@ export function MemoLockSection() {
           )}
 
           {(mode === 'set' || mode === 'change') && (
-            <div className="mt-5 flex flex-col gap-3 max-w-sm">
+            <div className="flex flex-col gap-3 max-w-sm" style={{ marginTop: 20 }}>
+              {mode === 'change' && (
+                <input
+                  type={showPw ? 'text' : 'password'}
+                  value={currentPw}
+                  onChange={(e) => setCurrentPw(e.target.value)}
+                  placeholder="현재 비밀번호"
+                  autoComplete="current-password"
+                  className="w-full rounded-xl border border-border bg-surface-secondary px-4 py-2.5 text-[13px] text-foreground placeholder:text-foreground-quaternary focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              )}
               <div className="relative">
                 <input
                   type={showPw ? 'text' : 'password'}
@@ -153,7 +153,7 @@ export function MemoLockSection() {
                 <button onClick={save} disabled={saving} className="h-9 rounded-xl bg-primary px-4 text-[13px] font-medium text-white hover:bg-primary-dark disabled:opacity-50">
                   {saving ? '저장 중...' : '저장'}
                 </button>
-                <button onClick={() => { setMode('idle'); setNewPw(''); setConfirmPw(''); }} className="h-9 rounded-xl border border-border px-4 text-[13px] font-medium text-foreground-secondary hover:bg-surface-secondary">
+                <button onClick={() => { setMode('idle'); setNewPw(''); setConfirmPw(''); setCurrentPw(''); }} className="h-9 rounded-xl border border-border px-4 text-[13px] font-medium text-foreground-secondary hover:bg-surface-secondary">
                   취소
                 </button>
               </div>

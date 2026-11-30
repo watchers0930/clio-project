@@ -186,20 +186,24 @@ export function DocumentInputEditor({
       />
 
       <div className="sticky bottom-0 flex flex-col gap-2 border-t border-border bg-white pt-3">
+        {/* 입력할 때마다 끼어드는 alert 대신 정중한 알림 영역 하나(항상 렌더) */}
+        <p className="sr-only" aria-live="polite">
+          {[validation.missingLabels.length > 0 ? `필수 항목 ${validation.missingLabels.length}개 미입력` : '', formatErrors.length > 0 ? '입력 형식 확인 필요' : ''].filter(Boolean).join(', ')}
+        </p>
         {validation.missingLabels.length > 0 && (
-          <p role="alert" className="text-xs text-danger">
+          <p className="text-xs text-danger">
             필수 항목을 입력하세요: {validation.missingLabels.join(', ')}
           </p>
         )}
         {formatErrors.length > 0 && (
-          <p role="alert" className="text-xs text-danger">입력 형식을 확인하세요: {formatErrors.join(', ')}</p>
+          <p className="text-xs text-danger">입력 형식을 확인하세요: {formatErrors.join(', ')}</p>
         )}
         {workRowsCorrupt && (
-          <p role="alert" className="text-xs text-danger">
+          <p className="text-xs text-danger">
             금주 업무 데이터가 손상되어 저장할 수 없습니다. 위 표에서 복구 후 다시 시도하세요.
           </p>
         )}
-        {tooManyKeys && <p role="alert" className="text-xs text-danger">{TOO_MANY_KEYS_MESSAGE}</p>}
+        {tooManyKeys && <p className="text-xs text-danger">{TOO_MANY_KEYS_MESSAGE}</p>}
         <div className="flex items-center gap-2">
           <button
             type="button"

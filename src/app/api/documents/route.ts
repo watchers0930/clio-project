@@ -3,6 +3,7 @@ import { deleteDocumentChain } from '@/lib/documents/delete-chain';
 import { uuid } from '@/lib/attendance/date';
 import { documentStatusLabel } from '@/lib/documents/document-status';
 import { checkRowStoragePath, filesBucket, safeStorageExt } from '@/lib/storage/files-bucket';
+import { usesParentStoragePath } from '@/lib/documents/download-facts';
 import { ApiError, errorResponse } from '@/lib/http/api-error';
 import { resolveBuiltinTemplate } from '@/lib/templates/builtin';
 import { embedLeaveInputs, serverLeaveInputs, linkGeneratedLeave, leaveLinkFailure } from '@/lib/leave/leave-document';
@@ -108,6 +109,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const rowsById = new Map(accessibleRows.map((row) => [row.id, row]));
     const docs = Array.from(latestRowsByRoot.values()).map((d) => {
       const tmplJoin = d.templates ?? null;
       return {
@@ -127,7 +129,8 @@ export async function GET(request: NextRequest) {
         originContext: d.origin_context ?? null,
         outputFormat: d.output_format ?? null,
         // 다운로드 포맷 선택지용 — 저장 경로 자체는 내려주지 않는다. 다운로드 서버와 같은 경로 검사(위조 경로는 없음)
-        storageExt: safeStorageExt(d.storage_path),
+        // 스냅숏 라벨 문서는 다운로드 서버처럼 부모 저장 파일 기준(usesParentStoragePath 공용 판정)
+        storageExt: safeStorageExt(usesParentStoragePath(d) ? rowsById.get(d.parent_id ?? '')?.storage_path : d.storage_path),
       };
     }).sort((a, b) => `${b.createdAt}`.localeCompare(`${a.createdAt}`));
 

@@ -56,11 +56,15 @@ export function LocalSyncSection() {
           <StatusBadge status={state.status} />
         </div>
 
+        {/* 부분 실패 알림 영역은 항상 둔다(내용과 함께 생기는 live region 은 낭독되지 않을 수 있음) */}
+        <p className="sr-only" role="status" aria-live="polite">
+          {state.status !== 'syncing' && state.failures.length > 0 ? `${state.failures.length}개 파일은 인덱싱하지 못했습니다.` : ''}
+        </p>
         {/* 인덱싱하지 못한 파일 (부분 실패) */}
         {state.status !== 'syncing' && state.failures.length > 0 && (
-          <div role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+          <div className="flex flex-col gap-1.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800" style={{ marginTop: 16 }}>
             <p className="font-medium">{state.failures.length}개 파일은 인덱싱하지 못했습니다.</p>
-            <ul className="mt-1.5 space-y-0.5">
+            <ul className="flex flex-col gap-0.5">
               {state.failures.slice(0, MAX_FAILURES_SHOWN).map((f, i) => (
                 <li key={`${f.name}-${i}`} className="truncate">
                   <span className="font-medium">{f.name}</span> — {f.reason}
@@ -68,14 +72,14 @@ export function LocalSyncSection() {
               ))}
             </ul>
             {state.failures.length > MAX_FAILURES_SHOWN && (
-              <p className="mt-1 text-amber-700">외 {state.failures.length - MAX_FAILURES_SHOWN}개</p>
+              <p className="text-amber-700">외 {state.failures.length - MAX_FAILURES_SHOWN}개</p>
             )}
           </div>
         )}
 
         {/* 진행 바 */}
         {state.status === 'syncing' && state.progress && (
-          <div className="mt-4">
+          <div style={{ marginTop: 16 }}>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E2E5EA]">
               <div
                 className="h-full rounded-full bg-[#2E6FF2] transition-all"

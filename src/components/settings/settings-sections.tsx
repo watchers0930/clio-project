@@ -105,7 +105,7 @@ export function UsersSection({
         <tbody>
           {status !== 'ready' || users.length === 0 ? (
             <tr>
-              <td colSpan={5} className="px-6 py-10 text-center text-sm text-muted">
+              <td colSpan={5} className="text-center text-sm text-muted" style={{ padding: '40px 24px' }}>
                 {status === 'loading' ? '사용자 목록을 불러오는 중입니다…' : status === 'error' ? (
                   <span className="inline-flex items-center gap-3">
                     사용자 목록을 불러오지 못했습니다.

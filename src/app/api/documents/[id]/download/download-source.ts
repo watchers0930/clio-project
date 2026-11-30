@@ -1,4 +1,4 @@
-import { buildDownloadFacts, isLabelDocument } from '@/lib/documents/download-facts';
+import { buildDownloadFacts, usesParentStoragePath } from '@/lib/documents/download-facts';
 // 문서 다운로드 라우트 전용 — 문서 조회·접근 판정, 서명/직인·템플릿 컨텍스트 준비
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { checkRowStoragePath, safeStorageExt } from '@/lib/storage/files-bucket';
@@ -96,19 +96,16 @@ export async function loadDownloadDocument(
   if (!doc) return null;
 
   // storage_path가 없는 스냅샷 문서: 부모(루트) 문서의 storage_path로 대체
-  if (!doc.storage_path && doc.parent_id) {
-    // 입력값이 있는 양식 문서는 라벨 문서가 아니다 — 화면·다운로드 판단과 같은 공용 판정
-    const isLabel = isLabelDocument(doc); // 화면·다운로드 판단과 같은 공용 판정
-    if (isLabel) {
-      const adminFallback = createAdminSupabaseClient();
-      const { data: parentDoc } = await adminFallback
-        .from('documents')
-        .select('storage_path')
-        .eq('id', doc.parent_id)
-        .single();
-      if (checkRowStoragePath(parentDoc?.storage_path, 'document', 'download/parent', doc.parent_id)) {
-        doc = { ...doc, storage_path: parentDoc.storage_path };
-      }
+  // 입력값이 있는 양식 문서는 라벨 문서가 아니다 — 목록 API 확장자 계산과 같은 공용 판정
+  if (doc.parent_id && usesParentStoragePath(doc)) {
+    const adminFallback = createAdminSupabaseClient();
+    const { data: parentDoc } = await adminFallback
+      .from('documents')
+      .select('storage_path')
+      .eq('id', doc.parent_id)
+      .single();
+    if (checkRowStoragePath(parentDoc?.storage_path, 'document', 'download/parent', doc.parent_id)) {
+      doc = { ...doc, storage_path: parentDoc.storage_path };
     }
   }
 

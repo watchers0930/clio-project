@@ -1,7 +1,7 @@
 'use client';
 
 import { csrfFetch } from '@/hooks/csrf-client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Building2, Users, PenLine, FileText, LayoutGrid, Mail, Lock, HardDrive, Network } from 'lucide-react';
 import { Spinner, Tabs, ConfirmDialog } from '@/components/ui';
 import { useToast } from '@/components/ui/toast';
@@ -78,24 +78,35 @@ export function SettingsPageShell({ initialTab = 'departments', gmailSuccess, gm
   }, []);
 
   // 사용자 탭은 관리자 전용이라 관리자일 때만 불러온다. 비활성 계정도 재활성화할 수 있게 includeInactive=1(서버가 관리자만 허용)
+  // 저장·추가·활성 토글 뒤 다시 불러올 때는 표를 그대로 두고(깜빡임·포커스 유실 방지) 실패만 토스트로 알린다.
+  // 요청 순번으로 늦게 도착한 옛 응답이 새 목록을 덮지 않게 한다.
+  const usersRequestSeq = useRef(0);
+  const usersLoaded = useRef(false);
   const loadUsers = useCallback(async () => {
     if (!isAdmin) return;
-    setUsersStatus('loading');
+    const seq = ++usersRequestSeq.current;
+    if (!usersLoaded.current) setUsersStatus('loading');
+    const fail = (detail: unknown) => {
+      if (seq !== usersRequestSeq.current) return;
+      console.error('[settings] users load:', detail);
+      if (usersLoaded.current) toast.error('사용자 목록을 새로 불러오지 못했습니다.');
+      else setUsersStatus('error');
+    };
     try {
       const res = await fetch('/api/users?includeInactive=1');
       const json = await res.json().catch(() => null);
+      if (seq !== usersRequestSeq.current) return;
       if (res.ok && json?.data) {
         setUsers(json.data);
+        usersLoaded.current = true;
         setUsersStatus('ready');
       } else {
-        console.error('[settings] users load:', res.status, json?.error);
-        setUsersStatus('error');
+        fail(`${res.status} ${json?.error ?? ''}`);
       }
     } catch (err) {
-      console.error('[settings] users load error:', err);
-      setUsersStatus('error');
+      fail(err);
     }
-  }, [isAdmin]);
+  }, [isAdmin, toast]);
 
   const {
     pendingChanges, savingUserId,

@@ -31,3 +31,12 @@ test('output_format 이 비어 있는 옛 MOU 문서는 기본 PDF', () => {
   const formats = formatsOf({ title: '업무협약서', content: '# 업무협약서\n' + '내용 '.repeat(30), templateName: '업무협약서(MOU)' });
   assert.equal(formats.fallback, 'pdf');
 });
+
+test('스냅숏 라벨 문서는 부모 저장 파일, 입력값 있는 양식 문서는 아님 — 목록 API·다운로드 서버 공용 판정', async () => {
+  const { usesParentStoragePath, effectiveOutputFormat } = await import('./download-facts');
+  assert.equal(usesParentStoragePath({ content: '[업로드 파일] a.docx', storage_path: null, parent_id: 'p' }), true);
+  assert.equal(usesParentStoragePath({ content: '[업로드 파일] a.docx', storage_path: 'generated/x.docx', parent_id: 'p' }), false);
+  assert.equal(usesParentStoragePath({ content: withInputs('휴가원', '[휴가]'), storage_path: null, parent_id: 'p' }), false);
+  assert.equal(effectiveOutputFormat(null, '업무협약서(MOU)'), 'pdf', '서버 형식 미지정 기본값도 옛 MOU 는 PDF');
+  assert.equal(effectiveOutputFormat('docx', '업무협약서(MOU)'), 'docx');
+});

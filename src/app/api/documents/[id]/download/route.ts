@@ -1,3 +1,4 @@
+import { effectiveOutputFormat } from '@/lib/documents/download-facts';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
@@ -66,7 +67,8 @@ export async function GET(
     // 서명·템플릿·로고·직인 컨텍스트 준비 → 분기 결정(순수) → 실행
     const context = await loadDownloadContext(doc, authUserId);
     const { facts, rerenderable } = downloadFactsOf(doc, context);
-    const plan = planDownload({ requested, inline, facts, outputFormat: doc.output_format ?? null, rerenderable });
+    // 형식 미지정 기본값도 화면과 같은 규칙(옛 MOU 문서는 PDF) — effectiveOutputFormat 공용
+    const plan = planDownload({ requested, inline, facts, outputFormat: effectiveOutputFormat(doc.output_format ?? null, context.storedTemplateName || null), rerenderable });
     if (plan.kind === 'reject') {
       return NextResponse.json({ error: plan.error, code: plan.code, allowedFormats: plan.allowedFormats }, { status: plan.status });
     }

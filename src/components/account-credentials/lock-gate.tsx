@@ -9,7 +9,8 @@ interface LockGateProps {
 }
 
 export function LockGate({ onUnlocked }: LockGateProps) {
-  const [mode, setMode] = useState<'loading' | 'setup' | 'verify'>('loading');
+  const [mode, setMode] = useState<'loading' | 'setup' | 'verify' | 'unavailable'>('loading');
+  const [reloadKey, setReloadKey] = useState(0);
   const [password, setPassword] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [showPw, setShowPw] = useState(false);
@@ -19,19 +20,20 @@ export function LockGate({ onUnlocked }: LockGateProps) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const timer = setTimeout(() => { controller.abort(); setMode('setup'); }, 5000);
+    // 상태를 확인하지 못하면(오류·시간 초과) 설정 화면이 아니라 '확인 불가' — 설정 화면을 띄우면 기존 잠금을 덮어쓰려 하게 된다
+    const timer = setTimeout(() => { controller.abort(); setMode('unavailable'); }, 5000);
 
     fetch('/api/account-credentials/lock', { signal: controller.signal })
       .then(async (r) => {
         clearTimeout(timer);
-        if (!r.ok) { setMode('setup'); return; }
+        if (!r.ok) { setMode('unavailable'); return; }
         const d = await r.json() as { enabled?: boolean };
         setMode(d.enabled ? 'verify' : 'setup');
       })
-      .catch(() => { clearTimeout(timer); setMode('setup'); });
+      .catch(() => { clearTimeout(timer); setMode('unavailable'); });
 
     return () => { clearTimeout(timer); controller.abort(); };
-  }, []);
+  }, [reloadKey]);
 
   useEffect(() => {
     if (mode !== 'loading') {
@@ -98,6 +100,24 @@ export function LockGate({ onUnlocked }: LockGateProps) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/60 backdrop-blur-sm">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-white border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (mode === 'unavailable') {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/60 backdrop-blur-sm">
+        <div role="alert" className="mx-4 flex w-full max-w-sm flex-col items-center gap-4 rounded-2xl bg-white px-8 py-8 text-center shadow-xl">
+          <Lock size={26} strokeWidth={1.5} className="text-primary" />
+          <p className="text-sm text-foreground">잠금 상태를 확인하지 못했습니다.<br />잠시 후 다시 시도해 주세요.</p>
+          <button
+            type="button"
+            onClick={() => { setMode('loading'); setReloadKey((k) => k + 1); }}
+            className="h-10 rounded-xl bg-primary px-5 text-sm font-medium text-white hover:bg-primary-dark"
+          >
+            다시 시도
+          </button>
+        </div>
       </div>
     );
   }

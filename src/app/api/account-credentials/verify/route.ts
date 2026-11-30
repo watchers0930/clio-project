@@ -5,7 +5,8 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { getAuthUserId } from '@/lib/auth-helper';
 import { requireAdminOrCeo } from '@/lib/http/admin-guard';
 import { setUnlockCookie } from '@/lib/http/account-unlock';
-import bcrypt from 'bcryptjs';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { verifyLockPassword } from '@/lib/http/lock-secret';
 
 // POST — 계정관리 진입 비밀번호 검증
 export async function POST(request: NextRequest) {
@@ -21,23 +22,17 @@ export async function POST(request: NextRequest) {
   const guard = await requireAdminOrCeo(supabase, userId);
   if (guard) return guard;
 
-  const { password } = await request.json() as { password?: string };
+  const { password } = await request.json().catch(() => ({})) as { password?: unknown };
   if (!password) return NextResponse.json({ valid: false }, { status: 400 });
 
-  const admin = createAdminSupabaseClient();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data } = await (admin as any)
-    .from('users')
-    .select('account_lock_hash')
-    .eq('id', userId)
-    .single();
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const hash = (data as any)?.account_lock_hash as string | null | undefined;
-  if (!hash) return NextResponse.json({ valid: false, notSet: true });
-
-  const valid = await bcrypt.compare(password, hash);
-  const res = NextResponse.json({ valid });
-  if (valid) setUnlockCookie(res, userId, Date.now());
-  return res;
+  try {
+    const { valid, notSet } = await verifyLockPassword(createAdminSupabaseClient() as unknown as SupabaseClient, userId, 'account_lock_hash', password);
+    if (notSet) return NextResponse.json({ valid: false, notSet: true });
+    const res = NextResponse.json({ valid });
+    if (valid) setUnlockCookie(res, userId, Date.now());
+    return res;
+  } catch {
+    // 조회 실패를 '미설정'으로 보지 않는다(화면이 새 비밀번호 설정을 띄워 기존 잠금을 덮어쓸 수 있었다)
+    return NextResponse.json({ error: '잠금 상태를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.' }, { status: 503 });
+  }
 }

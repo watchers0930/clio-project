@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { X, CheckCircle, AlertCircle, Info } from 'lucide-react';
 import { create } from 'zustand';
 import { cn } from '@/lib/utils';
@@ -35,11 +35,12 @@ export const useToastStore = create<ToastStore>((set) => ({
 /** 편의 훅 */
 export function useToast() {
   const show = useToastStore((s) => s.show);
-  return {
+  // 항상 같은 객체 — 호출부가 effect·useCallback 의존성에 toast 를 넣어도 매 렌더 다시 실행되지 않게(무한 재조회 방지)
+  return useMemo(() => ({
     success: (msg: string) => show(msg, 'success'),
     error: (msg: string) => show(msg, 'error'),
     info: (msg: string) => show(msg, 'info'),
-  };
+  }), [show]);
 }
 
 /* ── renderer (AppLayout에 한 번만 마운트) ── */

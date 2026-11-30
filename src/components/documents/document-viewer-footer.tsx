@@ -92,7 +92,7 @@ export function DocumentViewerFooter({
             {availableDownloadFormats.map((format) => <option key={format} value={format}>{format.toUpperCase()}</option>)}
           </select>
         ) : (
-          <span className="px-3 py-2.5 text-sm text-foreground-secondary" aria-label="다운로드 형식">{downloadFormat.toUpperCase()}</span>
+          <span className="px-3 py-2.5 text-sm text-foreground-secondary">형식: {downloadFormat.toUpperCase()}</span>
         )}
         <select aria-label="다운로드 글꼴" value={selectedFont} onChange={(e) => onChangeSelectedFont(e.target.value)} className="px-3 py-2.5 rounded-xl border border-border text-sm text-foreground-secondary bg-white max-w-[120px]">
           {fontOptions.map((font) => <option key={font} value={font}>{font}</option>)}

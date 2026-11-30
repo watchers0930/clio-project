@@ -14,6 +14,14 @@ export function isLabelDocument(doc: DocumentInputsSource): boolean {
   return !hasInputs && body.startsWith('[') && body.length < 200;
 }
 
+/**
+ * 저장 파일이 없는 스냅숏·버전 라벨 문서는 부모(루트) 문서의 저장 파일로 내려받는다.
+ * 다운로드 서버(download-source)와 목록 API 의 확장자 계산이 같은 판정을 써야 화면 선택지 = 서버 허용 목록이 된다.
+ */
+export function usesParentStoragePath(doc: DocumentInputsSource & { storage_path?: string | null; parent_id?: string | null }): boolean {
+  return !doc.storage_path && !!doc.parent_id && isLabelDocument(doc);
+}
+
 export function buildDownloadFacts(input: {
   doc: DocumentInputsSource;
   resolved: ResolvedDocumentTemplate;
@@ -33,14 +41,18 @@ export function buildDownloadFacts(input: {
 // output_format 이 비어 있는 옛 MOU 문서는 PDF 로 받던 동작 유지
 const LEGACY_PDF_TEMPLATE = '업무협약서(MOU)';
 
+/** 기본 포맷 계산에 쓰는 생성 포맷 — 화면(뷰어·목록)과 서버(형식 미지정 다운로드)가 같은 값을 쓴다 */
+export function effectiveOutputFormat(outputFormat: string | null, templateName: string | null): string | null {
+  return outputFormat ?? (templateName === LEGACY_PDF_TEMPLATE ? 'pdf' : null);
+}
+
 /** 문서 하나의 허용 포맷과 기본 포맷(서버 output-format-rules 와 같은 규칙). */
 export function resolveDownloadFormats(
   facts: DownloadFormatFacts,
   outputFormat: string | null,
   templateName: string | null,
 ): { allowed: DownloadFormat[]; fallback: DownloadFormat } {
-  const effectiveOutput = outputFormat ?? (templateName === LEGACY_PDF_TEMPLATE ? 'pdf' : null);
-  return { allowed: allowedDownloadFormats(facts), fallback: defaultDownloadFormat(facts, effectiveOutput) };
+  return { allowed: allowedDownloadFormats(facts), fallback: defaultDownloadFormat(facts, effectiveOutputFormat(outputFormat, templateName)) };
 }
 
 /** 요청 포맷이 허용 목록에 있으면 그것, 아니면 문서 기본 포맷. */
