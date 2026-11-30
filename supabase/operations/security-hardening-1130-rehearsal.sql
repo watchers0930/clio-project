@@ -1,8 +1,10 @@
 -- 리허설 전용: SQL Editor 에 통째로 붙여 실행. 마지막 rollback 으로 아무것도 남지 않는다.
--- 070~075 본문(begin/commit 제거) → 확인 쿼리 → rollback. 생성: supabase/migrations 070~075 에서 기계적으로 만듦(본문 수정 금지 — 마이그레이션을 고치면 다시 생성).
--- 결과 해석: 끝까지 오류 없이 실행되고 마지막 확인 결과가 기대값이면 통과. 오류가 나면 그 줄의 마이그레이션을 적용하지 말 것.
--- ⚠️ 075 에 DROP CONSTRAINT 가 있어 SQL Editor 가 확인창을 띄운다 — 리허설은 rollback 으로 끝나므로 확인 후 실행해도 남지 않는다.
+-- 070~075 본문(begin/commit 제거, 마이그레이션에서 기계적으로 생성 — 본문 수정 금지) → 단정(assert) 확인 → rollback.
+-- 판정: 오류 없이 끝나면 통과(확인은 실패 시 오류를 낸다 — SQL Editor 가 마지막 결과만 보여도 판정 가능).
+-- ⚠️ 075 에 DROP CONSTRAINT 가 있어 SQL Editor 가 확인창을 띄운다 — rollback 으로 끝나므로 남지 않는다.
+-- ⚠️ 071 은 RLS 테이블 전체에 정책을 만들며 잠금을 잡는다 — 사용이 적은 시간에 실행(lock_timeout 3초, 막히면 오류로 끝남).
 begin;
+set local lock_timeout = '3s';
 
 -- ===== 070_delete_document_chain.sql =====
 -- Refuse drifted pre-existing objects; preserve their definitions for operator review.
@@ -159,6 +161,7 @@ revoke all on function public.submit_document_approval(uuid,uuid,jsonb,text) fro
 grant execute on function public.submit_document_approval(uuid,uuid,jsonb,text) to service_role;
 
 -- ===== 071_active_user_rls.sql =====
+set local lock_timeout = '3s';
 -- Refuse drifted pre-existing objects; preserve their definitions for operator review.
 do $preflight$
 declare expected record; existing record;
@@ -397,6 +400,7 @@ grant execute on function public.replace_local_file_chunks(jsonb,jsonb) to authe
 --   begin; grant select on public.users to authenticated; commit;
 --   (anon 은 원래 RLS 로 0행이었으므로 되돌릴 때도 부여하지 않는다)
 
+set local lock_timeout = '3s';
 
 do $preflight$
 declare
@@ -417,17 +421,17 @@ end $preflight$;
 revoke select on public.users from anon, authenticated;
 
 -- 허용 칼럼(앱 화면·RLS 정책·트리거가 사용자 세션으로 읽는 칼럼). 개인정보·잠금 해시는 제외:
---   제외 = phone, address, resident_no, account_lock_hash, memo_lock_hash
+--   제외 = phone, address, resident_no, hire_date, account_lock_hash, memo_lock_hash
 grant select (
   id, email, name, department_id, role, avatar_url, position, is_active, created_at,
-  hire_date, signature_path, sidebar_menus, manager_user_id, rank_level, rank_title
+  signature_path, sidebar_menus, manager_user_id, rank_level, rank_title
 ) on public.users to authenticated;
 
 
 -- 적용 후 확인 SQL(SQL Editor, 결과만 보고 끝):
---   select column_name, privilege_type from information_schema.column_privileges
---    where table_schema='public' and table_name='users' and grantee='authenticated' order by column_name;
---   → 15행(위 허용 칼럼, SELECT), phone·address·resident_no·*_lock_hash 없어야 함
+--   select c as column_name, has_column_privilege('authenticated', 'public.users', c, 'SELECT') as can_read
+--     from unnest(array['phone','address','resident_no','hire_date','account_lock_hash','memo_lock_hash','id','name','role']) c;
+--   → 개인정보·해시 6개 false, id·name·role true (grantor 와 무관한 판정)
 --
 -- 운영 실측(배포 후): 일반 직원 토큰으로 /rest/v1/users?select=phone → 403(permission denied for column),
 --   /rest/v1/users?select=id,name → 200
@@ -487,29 +491,35 @@ end $restrict$;
 --    where c.contype = 'f' and c.confrelid = 'public.users'::regclass and a.attname = 'created_by'
 --      and c.conrelid::regclass::text in ('transfer_payees','transfer_items','fixed_expenses','fixed_expense_settings','monthly_expenses');
 
--- ===== 확인 쿼리(기대값은 주석) =====
--- 1) 새 함수 5개 존재·service_role 전용(authenticated 실행 권한 없음) → 5행, can_auth=false
-select p.proname, has_function_privilege('authenticated', p.oid, 'execute') as can_auth,
-       has_function_privilege('service_role', p.oid, 'execute') as can_service
-  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
- where n.nspname = 'public' and p.proname in ('delete_document_chain','submit_document_approval','consume_rate_limit','replace_file_chunks','replace_local_file_chunks')
- order by 1;
--- 2) RLS 켜진 public 테이블 중 active_user_required(RESTRICTIVE) 정책이 없는 테이블 → 0행
---    (api_rate_limits 는 정책 0개·서버 전용이라 제외 — 071 과 같은 기준)
-select t.tablename from pg_tables t
- where t.schemaname = 'public' and t.rowsecurity and t.tablename <> 'api_rate_limits'
-   and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tablename
-                    and p.policyname = 'active_user_required' and p.permissive = 'RESTRICTIVE');
--- 3) users 칼럼 권한: authenticated 가 읽을 수 있는 민감 칼럼 → 0행
-select column_name from information_schema.column_privileges
- where table_schema = 'public' and table_name = 'users' and grantee = 'authenticated' and privilege_type = 'SELECT'
-   and column_name in ('phone','address','resident_no','account_lock_hash','memo_lock_hash');
--- 5) 대량이체 장부 FK 가 모두 RESTRICT → 5행, confdeltype='r'
-select c.conrelid::regclass as table_name, c.confdeltype
-  from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
- where c.contype = 'f' and c.confrelid = 'public.users'::regclass and a.attname = 'created_by'
-   and c.conrelid::regclass::text in ('transfer_payees','transfer_items','fixed_expenses','fixed_expense_settings','monthly_expenses');
--- 4) 요청 한도 함수 동작(시험 사용자 id 는 존재하지 않는 UUID — 카운터 행만 생기고 rollback 으로 사라짐)
-select * from public.consume_rate_limit('00000000-0000-0000-0000-000000000001'::uuid, 'rehearsal', 2, 60);
+-- ===== 단정 확인 =====
+do $verify$
+declare n integer;
+begin
+  -- 1) 서버 전용 함수 4개는 일반 사용자 실행 불가, 로컬 동기화 청크 교체(073 replace_local_file_chunks)는 사용자 세션 실행 허용(설계)
+  select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+   where s.nspname = 'public' and p.proname in ('delete_document_chain','submit_document_approval','consume_rate_limit','replace_file_chunks')
+     and not has_function_privilege('authenticated', p.oid, 'execute') and has_function_privilege('service_role', p.oid, 'execute');
+  if n <> 4 then raise exception '확인1 실패: 서버 전용 함수 권한 %/4', n; end if;
+  if to_regprocedure('public.replace_local_file_chunks(uuid,jsonb)') is null then raise exception '확인1 실패: replace_local_file_chunks 없음'; end if;
+  -- 2) RLS 테이블 중 활성 사용자 정책 누락 0개(api_rate_limits 제외)
+  select count(*) into n from pg_tables t
+   where t.schemaname = 'public' and t.rowsecurity and t.tablename <> 'api_rate_limits'
+     and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tablename
+                      and p.policyname = 'active_user_required' and p.permissive = 'RESTRICTIVE');
+  if n <> 0 then raise exception '확인2 실패: 활성 사용자 정책 누락 테이블 %개', n; end if;
+  -- 3) users 개인정보·잠금 해시는 일반 사용자 조회 불가, 기본 칼럼은 가능(grantor 와 무관한 판정)
+  select count(*) into n from unnest(array['phone','address','resident_no','hire_date','account_lock_hash','memo_lock_hash']) c
+   where has_column_privilege('authenticated', 'public.users', c, 'SELECT');
+  if n <> 0 then raise exception '확인3 실패: 막혀야 할 칼럼 %개가 열려 있음', n; end if;
+  if not has_column_privilege('authenticated', 'public.users', 'name', 'SELECT') then raise exception '확인3 실패: name 조회 불가'; end if;
+  -- 4) 대량이체 장부 FK 5개 모두 RESTRICT
+  select count(*) into n from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+   where c.contype = 'f' and c.confrelid = 'public.users'::regclass and a.attname = 'created_by' and c.confdeltype = 'r'
+     and c.conrelid::regclass::text in ('transfer_payees','transfer_items','fixed_expenses','fixed_expense_settings','monthly_expenses');
+  if n <> 5 then raise exception '확인4 실패: RESTRICT FK %/5', n; end if;
+  -- 5) 요청 한도 함수 실제 동작(카운터 행은 rollback 으로 사라짐)
+  perform public.consume_rate_limit('00000000-0000-0000-0000-000000000001'::uuid, 'rehearsal', 2, 60);
+  raise notice '리허설 확인 5개 모두 통과';
+end $verify$;
 
 rollback;

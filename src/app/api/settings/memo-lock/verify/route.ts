@@ -22,12 +22,14 @@ export async function POST(request: NextRequest) {
   if (!password) return NextResponse.json({ valid: false }, { status: 400 });
 
   const admin = createAdminSupabaseClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from('users')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .select('memo_lock_hash' as any)
     .eq('id', userId)
-    .single();
+    .maybeSingle();
+  // 조회 실패를 잠금 미설정(통과)으로 보면 메모 잠금이 풀린다 — 실패는 거부
+  if (error || !data) return NextResponse.json({ valid: false, error: '잠금 상태를 확인하지 못했습니다.' }, { status: 503 });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const hash = (data as any)?.memo_lock_hash as string | null | undefined;

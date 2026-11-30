@@ -16,6 +16,7 @@
 --   (anon 은 원래 RLS 로 0행이었으므로 되돌릴 때도 부여하지 않는다)
 
 begin;
+set local lock_timeout = '3s';
 
 do $preflight$
 declare
@@ -36,18 +37,18 @@ end $preflight$;
 revoke select on public.users from anon, authenticated;
 
 -- 허용 칼럼(앱 화면·RLS 정책·트리거가 사용자 세션으로 읽는 칼럼). 개인정보·잠금 해시는 제외:
---   제외 = phone, address, resident_no, account_lock_hash, memo_lock_hash
+--   제외 = phone, address, resident_no, hire_date, account_lock_hash, memo_lock_hash
 grant select (
   id, email, name, department_id, role, avatar_url, position, is_active, created_at,
-  hire_date, signature_path, sidebar_menus, manager_user_id, rank_level, rank_title
+  signature_path, sidebar_menus, manager_user_id, rank_level, rank_title
 ) on public.users to authenticated;
 
 commit;
 
 -- 적용 후 확인 SQL(SQL Editor, 결과만 보고 끝):
---   select column_name, privilege_type from information_schema.column_privileges
---    where table_schema='public' and table_name='users' and grantee='authenticated' order by column_name;
---   → 15행(위 허용 칼럼, SELECT), phone·address·resident_no·*_lock_hash 없어야 함
+--   select c as column_name, has_column_privilege('authenticated', 'public.users', c, 'SELECT') as can_read
+--     from unnest(array['phone','address','resident_no','hire_date','account_lock_hash','memo_lock_hash','id','name','role']) c;
+--   → 개인정보·해시 6개 false, id·name·role true (grantor 와 무관한 판정)
 --
 -- 운영 실측(배포 후): 일반 직원 토큰으로 /rest/v1/users?select=phone → 403(permission denied for column),
 --   /rest/v1/users?select=id,name → 200

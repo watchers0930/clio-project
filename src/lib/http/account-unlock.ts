@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
 /**
  * 계정관리(account-credentials) 진입 비밀번호의 "잠금 해제 상태"를 서버에서 강제한다.
@@ -72,16 +73,20 @@ export function accountLockedResponse(): NextResponse {
  * 통과(또는 잠금 미설정)면 null, 막히면 423 NextResponse 반환.
  */
 export async function requireAccountUnlock(
-  supabase: SupabaseClient,
+  _supabase: SupabaseClient,
   request: NextRequest,
   userId: string,
+  admin: SupabaseClient = createAdminSupabaseClient() as unknown as SupabaseClient,
 ): Promise<NextResponse | null> {
-  const { data } = await supabase
+  // 잠금 해시는 서버 권한으로만 읽는다(074 가 사용자 세션의 조회를 막음). 조회 실패를 '잠금 없음'으로 보면
+  // 진입 비밀번호 없이 저장된 비밀번호가 풀리므로(fail-open) 실패는 잠금 유지로 처리한다.
+  const { data, error } = await admin
     .from('users')
     .select('account_lock_hash')
     .eq('id', userId)
-    .single();
-  const lockHash = (data as { account_lock_hash?: string | null } | null)?.account_lock_hash;
+    .maybeSingle();
+  if (error || !data) return accountLockedResponse();
+  const lockHash = (data as { account_lock_hash?: string | null }).account_lock_hash;
   if (!lockHash) return null; // 진입 비밀번호 미설정 → 잠금 없음
   const token = request.cookies.get(COOKIE_NAME)?.value;
   return hasValidUnlock(token, userId, Date.now()) ? null : accountLockedResponse();

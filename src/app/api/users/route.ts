@@ -299,7 +299,7 @@ export async function PUT(request: NextRequest) {
         action: 'user.edit',
         target_type: 'user',
         target_id: id,
-        details: { changes: updateData },
+        details: { changedFields: Object.keys(updateData) } /* 개인정보 값은 감사 로그에 남기지 않는다 */,
       });
     } catch (e) { console.warn("[users] cleanup:", e); }
 

@@ -148,6 +148,8 @@ export async function syncGmailForUser(
   // (예산 안에 못 넣은 메일은 기존 행이 없으니 다음 증분 동기화가 이어서 채운다)
   // 목록이 비면 다시 넣을 것이 없으니 지우지 않는다. 청크는 files FK on delete cascade 로 함께 지워진다.
   if (reindex && messages.length > 0) {
+    // 한도 초과면 여기서 멈춘다 — 지운 뒤에 차감하면 색인이 0건으로 남는다
+    await chargeAiFeature();
     const { error: deleteErr } = await admin
       .from('files')
       .delete()
@@ -207,7 +209,13 @@ export async function syncGmailForUser(
       if (fileErr || !fileRow) { errors++; continue; }
 
       const chunks = chunkText(fullText);
-      await generateAndStoreChunks(admin, fileRow.id, chunks);
+      try {
+        await generateAndStoreChunks(admin, fileRow.id, chunks);
+      } catch (chunkErr) {
+        // 청크 없는 'indexed' 행이 남으면 다음 동기화가 이미 있는 메일로 보고 영구히 건너뛴다
+        await admin.from('files').delete().eq('id', fileRow.id).then(() => {}, () => {});
+        throw chunkErr;
+      }
       existingIds.add(msg.id);
       synced++;
     } catch (err) {

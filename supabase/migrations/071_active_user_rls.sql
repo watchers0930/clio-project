@@ -1,4 +1,5 @@
 begin;
+set local lock_timeout = '3s';
 -- Refuse drifted pre-existing objects; preserve their definitions for operator review.
 do $preflight$
 declare expected record; existing record;
