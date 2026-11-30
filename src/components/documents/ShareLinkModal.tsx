@@ -381,7 +381,7 @@ export function ShareLinkModal({
           <ShareLinkList
             links={shareLinks.links}
             status={shareLinks.status}
-            revokingToken={shareLinks.revokingToken}
+            revokingTokens={shareLinks.revokingTokens}
             onRevoke={shareLinks.revoke}
             onRetry={() => { void shareLinks.reload(); }}
           />

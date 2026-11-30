@@ -13,6 +13,7 @@
 --
 -- 되돌리기(롤백 SQL): 040 의 두 정책 USING 식으로 ALTER POLICY 를 다시 실행하고
 --   drop function public.approval_is_approver(uuid), public.approval_is_requester(uuid);
+--   ⚠️ 이는 깨진 원래 상태(s.request_id = s.id · 상호 참조 재귀 위험)로 돌아가는 것이다 — 077 자체가 문제일 때만.
 
 begin;
 set local lock_timeout = '3s';
@@ -35,6 +36,24 @@ revoke all on function public.approval_is_approver(uuid) from public, anon;
 revoke all on function public.approval_is_requester(uuid) from public, anon;
 grant execute on function public.approval_is_approver(uuid) to authenticated, service_role;
 grant execute on function public.approval_is_requester(uuid) to authenticated, service_role;
+
+-- 도우미 함수 소유자가 상대 테이블 RLS 를 우회하지 못하면 정책이 오류 없이 결과만 틀린다(결재자 0건 등) → 적용 중단.
+-- 071 의 current_user_is_active 점검과 같은 기준.
+do $$
+begin
+  if not exists (
+    select 1 from pg_proc p join pg_roles r on r.oid = p.proowner
+    join pg_class c on c.oid = 'public.approval_steps'::regclass
+    where p.oid = 'public.approval_is_approver(uuid)'::regprocedure
+      and (r.rolsuper or r.rolbypassrls or (c.relowner = r.oid and not c.relforcerowsecurity))
+  ) then raise exception 'approval_is_approver owner must bypass approval_steps RLS'; end if;
+  if not exists (
+    select 1 from pg_proc p join pg_roles r on r.oid = p.proowner
+    join pg_class c on c.oid = 'public.approval_requests'::regclass
+    where p.oid = 'public.approval_is_requester(uuid)'::regprocedure
+      and (r.rolsuper or r.rolbypassrls or (c.relowner = r.oid and not c.relforcerowsecurity))
+  ) then raise exception 'approval_is_requester owner must bypass approval_requests RLS'; end if;
+end $$;
 
 alter policy "approval_requests_read" on public.approval_requests
   using (
