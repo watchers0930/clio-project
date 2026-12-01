@@ -37,3 +37,19 @@ export function parseWorkRows(value: string): { ok: true; rows: WorkRow[] } | { 
   }
   return { ok: true, rows };
 }
+
+/**
+ * 표에 그릴 때만 쓰는 날짜 정리 — 바로 위 줄과 날짜가 같으면 비워 같은 날짜를 첫 줄에만 보인다(12-01 대장).
+ * 저장 데이터는 그대로 둔다(편집 화면은 줄마다 날짜를 보이고, 줄을 지워도 날짜가 사라지지 않게).
+ */
+export function collapseRepeatedDates<T extends { date?: string }>(rows: T[]): T[] {
+  return rows.map((row, i) => (i > 0 && row.date && row.date === rows[i - 1].date ? { ...row, date: '' } : row));
+}
+
+/**
+ * 진행율 칸은 진행율이 적힌 줄이 하나라도 있는 문서에서만 보인다 — 새 문서는 진행율 없이, 진행율을 쓴 기존 문서(결재 포함)는 그대로(12-01 대장 A안).
+ * 표(화면·PDF·HWP)와 편집기가 같은 규칙을 쓴다.
+ */
+export function workRowsHaveProgress(rows: Array<{ progress?: string }>): boolean {
+  return rows.some((row) => typeof row.progress === 'string' && row.progress.trim() !== '');
+}

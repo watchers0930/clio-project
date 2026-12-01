@@ -40,7 +40,7 @@ export const WEEKLY_REPORT_TEMPLATE_HTML = `
 .wr table.grid th{background:#f5f5f5;font-weight:700;height:9mm;text-align:center;}
 .wr table.grid td{vertical-align:top;height:13mm;}
 .wr table.grid td.center{text-align:center;vertical-align:middle;}
-.wr col.c-date{width:20%;}.wr col.c-content{width:50%;}.wr col.c-progress{width:12%;}.wr col.c-note{width:18%;}
+.wr col.c-date{width:14%;}.wr col.c-content{width:56%;}.wr col.c-content-wide{width:68%;}.wr col.c-progress{width:12%;}.wr col.c-note{width:18%;}
 .wr .next-week{margin-top:6mm;border:1px solid #222;}
 .wr .next-week .nw-title{background:#f5f5f5;font-weight:700;font-size:3.7mm;padding:2mm 3mm;border-bottom:1px solid #222;}
 .wr .next-week .nw-body{min-height:32mm;padding:3mm;font-size:3.5mm;line-height:1.75;white-space:pre-wrap;word-break:keep-all;}
@@ -80,10 +80,7 @@ export const WEEKLY_REPORT_TEMPLATE_HTML = `
   </table>
 
   <table class="grid">
-    <colgroup><col class="c-date"/><col class="c-content"/><col class="c-progress"/><col class="c-note"/></colgroup>
-    <thead>
-      <tr><th>날짜</th><th>내용</th><th>진행율</th><th>비고</th></tr>
-    </thead>
+    {{work_rows_head_html}}
     <tbody>
       {{work_rows_html}}
     </tbody>

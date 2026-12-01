@@ -17,7 +17,7 @@ import { useAutologResultToast } from '@/hooks/use-autolog-result-toast';
 
 // 대시보드 '오늘 한 일'(설계서 §11) — 켠 사람: 오늘 항목·한 줄 추가·삭제·상태·되돌리기/다시 넣기(D4) / 끈 사람: '켜기' 카드 / 조회 실패: 위젯 숨김
 
-const EMPTY_DRAFT = { title: '', progress: '' };
+const EMPTY_DRAFT = { title: '' };
 
 const inputClass = 'h-9 rounded-lg border border-border bg-white px-3 text-[13px] text-foreground placeholder:text-foreground-quaternary focus:outline-none focus:ring-2 focus:ring-primary/30';
 
@@ -75,10 +75,10 @@ export function TodayAutologWidget() {
     if (!draft.title.trim() || adding) return;
     const sent = draft;
     // 오래 열어 둔 화면이라도 제출 순간의 KST 날짜로 쓴다(바뀌었으면 목록도 새 날짜로 다시 읽힌다)
-    const result = await add({ date: syncToday(), title: sent.title, progress: sent.progress });
+    const result = await add({ date: syncToday(), title: sent.title });
     if (!report(result)) return;
     // 저장을 기다리는 동안 다음 작업을 적기 시작했다면 그 입력은 지우지 않는다
-    setDraft((cur) => (cur.title === sent.title && cur.progress === sent.progress ? EMPTY_DRAFT : cur));
+    setDraft((cur) => (cur.title === sent.title ? EMPTY_DRAFT : cur));
     // 첫 항목 저장 시 서버가 자동기록을 켠다 — 설정 상태를 맞춘다
     if (settings.enabled === null) void settingsState.reload();
   };
@@ -118,7 +118,6 @@ export function TodayAutologWidget() {
                 <li key={it.id} className="flex items-center gap-2.5 py-2">
                   <span className="flex min-w-0 flex-1 items-baseline gap-2 text-[13px] text-foreground">
                     <span className="truncate">{it.title}</span>
-                    {it.progress && <span className="shrink-0 text-[12px] text-foreground-secondary">{it.progress}</span>}
                   </span>
                   <AutologStatusBadge item={it} />
                   {restoreLabel && (
@@ -136,7 +135,6 @@ export function TodayAutologWidget() {
         )}
         <form className="flex flex-wrap gap-2.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           <input value={draft.title} onChange={(e) => { const title = e.target.value; setDraft((d) => ({ ...d, title })); }} maxLength={AUTOLOG_LIMITS.title} placeholder="오늘 한 일 (결과 중심 한 줄)" aria-label="오늘 한 일" className={`${inputClass} min-w-[200px] flex-1`} />
-          <input value={draft.progress} onChange={(e) => { const progress = e.target.value; setDraft((d) => ({ ...d, progress })); }} maxLength={AUTOLOG_LIMITS.progress} placeholder="완료 / 진행 60%" aria-label="진행률" className={`${inputClass} w-[130px]`} />
           <Button type="submit" size="sm" loading={adding} disabled={!draft.title.trim()}>추가</Button>
         </form>
       </div>

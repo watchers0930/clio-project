@@ -138,6 +138,14 @@ test('사람이 고친 옛 행도 비고 표식은 숨은 칸으로 옮기고 �
   assert.equal(mergeWeekRows(once.rows, [item({ sync_status: 'user_edited' })]).results[0].sync_status, 'user_edited');
   assert.equal(mergeWeekRows(once.rows, [item({ sync_status: 'user_edited' })]).rows[0].content, '사람이 고친 문장');
 });
+test('자동 행에는 진행율을 넣지 않는다 — 예전에 진행률이 저장된 항목도 다음 반영 때 비움(12-01 대장)', () => {
+  const merged = mergeWeekRows([], [item({ progress: '완료' })]);
+  assert.equal(merged.rows[0].progress, '');
+  const legacy = { ...merged.rows[0], progress: '완료' };
+  const migrated = mergeWeekRows([{ ...legacy, auto: `12345678.${rowHash(legacy)}` }], [item({ progress: '완료', sync_status: 'applied' })]);
+  assert.equal(migrated.rows[0].progress, '');
+  assert.equal(migrated.results[0].sync_status, 'applied');
+});
 test('body limit applies even without Content-Length', async () => {
   await assert.rejects(boundedText(new Request('https://test/api', { method: 'POST', body: 'x'.repeat(65537) })), /64KB/);
   assert.equal(await boundedText(new Request('https://test/api', { method: 'POST', body: '한글' })), '한글');

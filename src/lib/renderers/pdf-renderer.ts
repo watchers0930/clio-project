@@ -156,7 +156,7 @@ function buildTemplateHtml(
   const htmlKeys = new Set([
     ...data.sections.map((section) => `${section.key}_body`),
     ...templateBundle.fields.filter((field) => field.key.endsWith('_items')).map((field) => `${field.key}_html`),
-    ...(Object.hasOwn(replacements, 'work_rows') ? ['work_rows_html'] : []),
+    ...(Object.hasOwn(replacements, 'work_rows') ? ['work_rows_html', 'work_rows_head_html'] : []),
   ]);
   const bodyHtml = templateBundle.layoutHtml.replace(/\{\{([^}]+)\}\}/g, (_match, key: string) => {
     const k = key.trim();

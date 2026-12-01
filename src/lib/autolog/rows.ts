@@ -25,7 +25,8 @@ export function mergeWeekRows(original: WorkRow[], items: AutologItem[], forceId
     // 갱신·삭제·표식 떼기 모두 하지 않는다 — 떼면 다른 항목이 그 행을 다시 잡는다(R13, codex HIGH 2회 → 구조 변경)
     const own = (r: WorkRow) => { const ms = marks(r); return ms.length === 1 && ms[0][0] === id8 ? ms[0] : undefined; };
     let index = rows.findIndex(r => own(r));
-    const desired: WorkRow = { date: dateLabel(item.work_date), content: itemContent(item), progress: item.progress, note: '' };
+    // 진행율은 자동 행에 넣지 않는다(12-01 대장) — 예전에 저장된 진행률도 다음 반영 때 비운다
+    const desired: WorkRow = { date: dateLabel(item.work_date), content: itemContent(item), progress: '', note: '' };
     if (index < 0) index = rows.findIndex(r => !marks(r).length && r.content === desired.content && r.progress === desired.progress);
     let status: SyncStatus = 'applied';
     if (item.sync_status === 'deleting') {

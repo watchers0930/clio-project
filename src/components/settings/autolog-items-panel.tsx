@@ -112,7 +112,6 @@ export function AutologItemsPanel({ openConfirm, closeConfirm }: Props) {
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex flex-wrap items-baseline gap-x-2 text-[13px] font-medium text-foreground">
                         <span>{it.title}</span>
-                        {it.progress && <span className="text-[12px] font-normal text-foreground-secondary">{it.progress}</span>}
                       </span>
                       {it.content && <span className="text-[12px] text-foreground-secondary">{it.content}</span>}
                     </div>

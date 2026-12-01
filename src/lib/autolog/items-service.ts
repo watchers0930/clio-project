@@ -27,7 +27,8 @@ export async function upsertItem(userId: string, raw: unknown, source: 'mcp' | '
   if (!task_key) throw new ApiError('작업키가 필요합니다.');
   // d- 는 대시보드 전용 — AI 가 같은 키로 대시보드 항목을 덮어쓰지 못하게(설계 §21 R5)
   if (source === 'mcp' && task_key.startsWith('d-')) throw new ApiError("'d-'로 시작하는 작업키는 대시보드 전용입니다. 다른 키를 쓰세요.");
-  const input: ItemInput = { ...body, date, task_key };
+  // 진행률은 받지만 저장하지 않는다 — 주간업무에서 진행율을 쓰지 않기로 함(12-01 대장). 옛 연결이 보내도 오류 없이 무시
+  const input: ItemInput = { ...body, date, task_key, progress: '' };
   const admin = autologAdmin(); await budget(userId, admin);
   const { data, error } = await admin.rpc('autolog_save_item', { p_user: userId, p_body: input, p_source: source, p_client: oneLine(client).slice(0, 40) });
   dbCheck(error);

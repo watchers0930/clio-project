@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 // 서버 PATCH 검증도 같은 파서를 쓰므로 lib에 둔다(work_rows 구조 계약 단일 출처)
-import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
+import { parseWorkRows, workRowsHaveProgress } from '@/lib/documents/weekly-work-rows';
 
 export interface WorkRow {
   date: string;
@@ -56,6 +56,9 @@ export function WeeklyWorkRowsEditor({
   }
 
   const rows = parsed.rows;
+  // 진행율 칸은 진행율을 쓴 기존 문서에서만(표 렌더와 같은 규칙) — 새 문서는 진행율 없이(12-01 대장)
+  const showProgress = workRowsHaveProgress(rows);
+  const gridCls = showProgress ? 'grid-cols-[1.1fr_4fr_0.9fr_1.3fr_auto]' : 'grid-cols-[1.1fr_4.9fr_1.3fr_auto]';
   // 편집용: 저장된 행 + 항상 마지막에 빈 입력 행 1개.
   const editRows = [...rows, { ...EMPTY }];
 
@@ -75,10 +78,10 @@ export function WeeklyWorkRowsEditor({
 
       <div className="rounded-xl border border-border overflow-hidden">
         {/* 헤더 */}
-        <div className="grid grid-cols-[1.1fr_4fr_0.9fr_1.3fr_auto] bg-surface-secondary text-xs font-medium text-foreground-secondary">
+        <div className={`grid ${gridCls} bg-surface-secondary text-xs font-medium text-foreground-secondary`}>
           <div className="px-3 py-2">날짜</div>
           <div className="px-3 py-2">내용</div>
-          <div className="px-3 py-2">진행율</div>
+          {showProgress && <div className="px-3 py-2">진행율</div>}
           <div className="px-3 py-2">비고</div>
           <div className="px-3 py-2" style={{ width: 36 }} />
         </div>
@@ -87,10 +90,10 @@ export function WeeklyWorkRowsEditor({
         {editRows.map((row, index) => {
           const isLast = index === editRows.length - 1;
           return (
-            <div key={index} className="grid grid-cols-[1.1fr_4fr_0.9fr_1.3fr_auto] border-t border-border items-center">
+            <div key={index} className={`grid ${gridCls} border-t border-border items-center`}>
               <input className={cellCls} placeholder={isLast ? '예: 10/21 (화)' : ''} value={row.date} onChange={(e) => updateCell(index, 'date', e.target.value)} />
               <input className={cellCls} placeholder={isLast ? '업무 내용' : ''} value={row.content} onChange={(e) => updateCell(index, 'content', e.target.value)} />
-              <input className={cellCls} placeholder={isLast ? '예: 50%' : ''} value={row.progress} onChange={(e) => updateCell(index, 'progress', e.target.value)} />
+              {showProgress && <input className={cellCls} placeholder={isLast ? '예: 50%' : ''} value={row.progress} onChange={(e) => updateCell(index, 'progress', e.target.value)} />}
               <input className={cellCls} placeholder={isLast ? '비고' : ''} value={row.note} onChange={(e) => updateCell(index, 'note', e.target.value)} />
               {isLast ? (
                 <span style={{ width: 36 }} />

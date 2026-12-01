@@ -21,6 +21,7 @@ import {
   approvalSignParagraph,
   approvalBoxLabelCell,
 } from '../shared';
+import { collapseRepeatedDates, workRowsHaveProgress } from '@/lib/documents/weekly-work-rows';
 
 export function buildWeeklyReportDocxChildren(
   r: Record<string, string>,
@@ -113,12 +114,15 @@ export function buildWeeklyReportDocxChildren(
     // 파싱 실패 시 빈 표
   }
   workRows = workRows.filter((x) => x && (x.date || x.content || x.progress || x.note));
-  const DATE_W = 20, CONTENT_W = 50, PROG_W = 12, NOTE_W = 18;
+  // 진행율 칸은 진행율이 있는 문서에만(HTML 양식과 같은 규칙), 날짜 칸은 '12/01 (화)'(9자) 폭 — HTML c-date 와 같은 비율(12-01 대장)
+  const progress = workRowsHaveProgress(workRows);
+  workRows = collapseRepeatedDates(workRows);
+  const DATE_W = 14, CONTENT_W = progress ? 56 : 68, PROG_W = 12, NOTE_W = 18;
   const workTableRows: TableRow[] = [
     new TableRow({ children: [
       leaveLabelCell('날짜', fontFamily, fontSize, 1, DATE_W),
       leaveLabelCell('내용', fontFamily, fontSize, 1, CONTENT_W),
-      leaveLabelCell('진행율', fontFamily, fontSize, 1, PROG_W),
+      ...(progress ? [leaveLabelCell('진행율', fontFamily, fontSize, 1, PROG_W)] : []),
       leaveLabelCell('비고', fontFamily, fontSize, 1, NOTE_W),
     ] }),
   ];
@@ -129,7 +133,7 @@ export function buildWeeklyReportDocxChildren(
       children: [
         leaveValueCell(row.date ?? '', fontFamily, fontSize, 1, DATE_W),
         leaveValueCell(row.content ?? '', fontFamily, fontSize, 1, CONTENT_W, VerticalAlign.TOP),
-        leaveValueCell(row.progress ?? '', fontFamily, fontSize, 1, PROG_W),
+        ...(progress ? [leaveValueCell(row.progress ?? '', fontFamily, fontSize, 1, PROG_W)] : []),
         leaveValueCell(row.note ?? '', fontFamily, fontSize, 1, NOTE_W, VerticalAlign.TOP),
       ],
     }));

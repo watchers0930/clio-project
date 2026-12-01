@@ -2,7 +2,7 @@ import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { formatSalaryAmount, formatPhoneNumber } from '@/lib/templates/standard-labor-contract';
 import { applyShareTransferDisplay } from '@/lib/templates/share-transfer';
 import { isWeeklyReportTemplateName } from '@/lib/templates/weekly-report';
-import { buildWorkRowsHtml } from '@/lib/renderers/template-render-data';
+import { buildWorkRowsHeadHtml, buildWorkRowsHtml } from '@/lib/renderers/template-render-data';
 
 function escapeHtml(value: string) {
   return value
@@ -142,6 +142,7 @@ export function buildTemplatePreviewData(bundle: TemplateBundle, name: string) {
     }
     // 금주 업무 표: 미리보기는 입력이 없으므로 빈 행 1개로 표 형태만 보여준다.
     replacements.work_rows_html = buildWorkRowsHtml('');
+    replacements.work_rows_head_html = buildWorkRowsHeadHtml('');
   }
 
   return replacements;

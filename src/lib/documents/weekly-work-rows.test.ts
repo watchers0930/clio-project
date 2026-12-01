@@ -1,0 +1,38 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { collapseRepeatedDates, workRowsHaveProgress } from './weekly-work-rows';
+import { buildWorkRowsHeadHtml, buildWorkRowsHtml } from '@/lib/renderers/template-render-data';
+
+const row = (date: string, content: string, progress = '', note = '') => ({ date, content, progress, note });
+
+test('같은 날짜가 이어지면 첫 줄에만 — 떨어져 다시 나오면 다시 보이고, 원본 행은 바꾸지 않는다', () => {
+  const rows = [row('12/01 (화)', 'a'), row('12/01 (화)', 'b'), row('12/01 (화)', 'c'), row('12/02 (수)', 'd'), row('12/01 (화)', 'e'), row('', 'f'), row('', 'g')];
+  assert.deepEqual(collapseRepeatedDates(rows).map(r => r.date), ['12/01 (화)', '', '', '12/02 (수)', '12/01 (화)', '', '']);
+  assert.equal(rows[1].date, '12/01 (화)', '저장 데이터(입력 배열)는 그대로');
+});
+
+test('진행율 칸은 진행율이 적힌 줄이 하나라도 있을 때만', () => {
+  assert.equal(workRowsHaveProgress([row('1', 'a'), row('2', 'b', '  ')]), false);
+  assert.equal(workRowsHaveProgress([row('1', 'a'), row('2', 'b', '50%')]), true);
+  assert.equal(workRowsHaveProgress([]), false);
+});
+
+test('HTML 표: 진행율 없는 문서는 3칸·넓은 내용 칸, 있는 문서는 4칸 그대로(결재 문서 보존)', () => {
+  const none = JSON.stringify([row('12/01 (화)', 'a'), row('12/01 (화)', 'b')]);
+  assert.doesNotMatch(buildWorkRowsHeadHtml(none), /진행율|c-progress/);
+  assert.match(buildWorkRowsHeadHtml(none), /c-content-wide/);
+  const body = buildWorkRowsHtml(none);
+  assert.equal((body.match(/<td/g) ?? []).length, 6, '2줄 × 3칸');
+  assert.equal((body.match(/12\/01 \(화\)/g) ?? []).length, 1, '같은 날짜는 한 번만');
+  const legacy = JSON.stringify([row('10/22 (목)', 'a', '완료'), row('10/22 (목)', 'b')]);
+  assert.match(buildWorkRowsHeadHtml(legacy), /<th>진행율<\/th>/);
+  assert.equal((buildWorkRowsHtml(legacy).match(/<td/g) ?? []).length, 8, '2줄 × 4칸');
+  assert.match(buildWorkRowsHtml(legacy), />완료</);
+});
+
+test('빈 표·손상 데이터는 3칸 빈 줄 하나 — 머리와 칸 수가 맞는다', () => {
+  for (const raw of ['', '[]', '{', 'null']) {
+    assert.equal((buildWorkRowsHtml(raw).match(/<td/g) ?? []).length, 3);
+    assert.doesNotMatch(buildWorkRowsHeadHtml(raw), /진행율/);
+  }
+});

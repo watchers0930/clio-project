@@ -1,6 +1,7 @@
 import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { formatSalaryAmount, formatPhoneNumber } from '@/lib/templates/standard-labor-contract';
 import { applyShareTransferDisplay } from '@/lib/templates/share-transfer';
+import { collapseRepeatedDates, workRowsHaveProgress } from '@/lib/documents/weekly-work-rows';
 
 export interface TemplateRenderSection {
   key: string;
@@ -112,25 +113,37 @@ function interpolateTemplateValue(value: string, replacements: Record<string, st
   return value.replace(/\{\{([^}]+)\}\}/g, (_match, key: string) => replacements[key.trim()] ?? '');
 }
 
-/** 주간업무 금주 업무 행(JSON 배열) → 표 tbody <tr> 조각. 입력이 없으면 빈 행 1개로 표 형태 유지. */
-export function buildWorkRowsHtml(raw: string | undefined | null): string {
-  let rows: Array<Record<string, string>> = [];
+function parseWorkRowsForRender(raw: string | undefined | null): Array<Record<string, string>> {
   try {
     const parsed = JSON.parse(raw || '[]');
-    if (Array.isArray(parsed)) rows = parsed.filter((row): row is Record<string, string> =>
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((row): row is Record<string, string> =>
       row !== null && typeof row === 'object' && !Array.isArray(row)
-      && ['date', 'content', 'progress', 'note'].every((key) => row[key] === undefined || typeof row[key] === 'string'));
+      && ['date', 'content', 'progress', 'note'].every((key) => row[key] === undefined || typeof row[key] === 'string'))
+      .filter((r) => r.date || r.content || r.progress || r.note);
   } catch {
-    // 파싱 실패 시 빈 표로 처리
+    return []; // 파싱 실패 시 빈 표로 처리
   }
-  const cells = rows
-    .filter((r) => r && (r.date || r.content || r.progress || r.note))
-    .map((r) =>
-      `<tr><td class="center">${escapeHtml(r.date ?? '')}</td><td>${escapeHtml(r.content ?? '')}</td>` +
-      `<td class="center">${escapeHtml(r.progress ?? '')}</td><td>${escapeHtml(r.note ?? '')}</td></tr>`,
-    );
+}
+
+/** 주간업무 표 머리(colgroup+thead) — 진행율이 있는 문서만 진행율 칸을 둔다(workRowsHaveProgress) */
+export function buildWorkRowsHeadHtml(raw: string | undefined | null): string {
+  const progress = workRowsHaveProgress(parseWorkRowsForRender(raw));
+  return progress
+    ? '<colgroup><col class="c-date"/><col class="c-content"/><col class="c-progress"/><col class="c-note"/></colgroup>\n<thead><tr><th>날짜</th><th>내용</th><th>진행율</th><th>비고</th></tr></thead>'
+    : '<colgroup><col class="c-date"/><col class="c-content-wide"/><col class="c-note"/></colgroup>\n<thead><tr><th>날짜</th><th>내용</th><th>비고</th></tr></thead>';
+}
+
+/** 주간업무 금주 업무 행(JSON 배열) → 표 tbody <tr> 조각. 입력이 없으면 빈 행 1개로 표 형태 유지. 같은 날짜는 첫 줄에만 */
+export function buildWorkRowsHtml(raw: string | undefined | null): string {
+  const rows = parseWorkRowsForRender(raw);
+  const progress = workRowsHaveProgress(rows);
+  const cells = collapseRepeatedDates(rows).map((r) =>
+    `<tr><td class="center">${escapeHtml(r.date ?? '')}</td><td>${escapeHtml(r.content ?? '')}</td>` +
+    (progress ? `<td class="center">${escapeHtml(r.progress ?? '')}</td>` : '') + `<td>${escapeHtml(r.note ?? '')}</td></tr>`,
+  );
   if (cells.length === 0) {
-    return '<tr><td class="center">&nbsp;</td><td></td><td class="center"></td><td></td></tr>';
+    return '<tr><td class="center">&nbsp;</td><td></td><td></td></tr>';
   }
   return cells.join('\n');
 }
@@ -205,6 +218,7 @@ export function buildTemplateRenderData(params: {
   // 주간업무: 금주 업무 행(work_rows JSON 배열) → 표 tbody <tr> 조각(work_rows_html)
   if (Object.prototype.hasOwnProperty.call(replacements, 'work_rows')) {
     replacements.work_rows_html = buildWorkRowsHtml(replacements.work_rows);
+    replacements.work_rows_head_html = buildWorkRowsHeadHtml(replacements.work_rows);
   }
 
   // 표준근로계약서: 정규직이 아닐 때만 계약기간 표시 문자열 구성
