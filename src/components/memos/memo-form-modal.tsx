@@ -123,7 +123,7 @@ export default function MemoFormModal({ open, onClose, onSubmit, memo, initialDa
         />
 
         {/* 헤더 */}
-        <div className="flex items-center justify-between flex-shrink-0 px-[38px] pt-[34px] pb-[30px]">
+        <div className="flex items-center justify-between flex-shrink-0 px-[38px] pt-[34px] pb-[22px]">
           <div>
             <h2 className="text-[17px] font-bold text-foreground">
               {isEdit ? '메모 수정' : '새 메모'}
@@ -141,7 +141,8 @@ export default function MemoFormModal({ open, onClose, onSubmit, memo, initialDa
         </div>
 
         {/* 본문 */}
-        <div className="overflow-y-auto px-[38px] pb-[38px] flex flex-col" style={{ minHeight: 0 }}>
+        {/* 위 여백 8px = 선택된 색상 원(1.2배 + 바깥선)이 스크롤 영역 위에서 잘리지 않게 — 헤더 아래 여백에서 옮김 */}
+        <div className="overflow-y-auto px-[38px] pb-[38px] flex flex-col" style={{ minHeight: 0, paddingTop: 8 }}>
           {/* 색상 선택 */}
           <div className="flex items-center gap-2.5 mb-[10px]">
             {COLORS.map((c) => (
