@@ -36,3 +36,8 @@ test('빈 표·손상 데이터는 3칸 빈 줄 하나 — 머리와 칸 수가 
     assert.doesNotMatch(buildWorkRowsHeadHtml(raw), /진행율/);
   }
 });
+
+test('요일 유무·공백만 다른 같은 날은 이어지면 첫 줄에만 — 사람 줄 12/01 (화) 아래 자동 줄 12/01(12-01 대장)', () => {
+  const rows = [row('12/01 (화)', 'a'), row('12/01', 'b'), row('12/01(화)', 'c'), row('12/02', 'd'), row('12/02 (수)', 'e')];
+  assert.deepEqual(collapseRepeatedDates(rows).map(r => r.date), ['12/01 (화)', '', '', '12/02', '']);
+});

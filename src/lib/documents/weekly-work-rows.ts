@@ -43,7 +43,9 @@ export function parseWorkRows(value: string): { ok: true; rows: WorkRow[] } | { 
  * 저장 데이터는 그대로 둔다(편집 화면은 줄마다 날짜를 보이고, 줄을 지워도 날짜가 사라지지 않게).
  */
 export function collapseRepeatedDates<T extends { date?: string }>(rows: T[]): T[] {
-  return rows.map((row, i) => (i > 0 && row.date && row.date === rows[i - 1].date ? { ...row, date: '' } : row));
+  // 요일 유무·공백 차이는 같은 날로 본다 — 사람이 쓴 '12/01 (화)' 아래 자동 줄 '12/01'이 와도 날짜를 두 번 보이지 않게(12-01 대장)
+  const key = (d?: string) => (d ?? '').replace(/\s*\([일월화수목금토]\)\s*$/, '').replace(/\s+/g, '');
+  return rows.map((row, i) => (i > 0 && row.date && key(row.date) === key(rows[i - 1].date) ? { ...row, date: '' } : row));
 }
 
 /**

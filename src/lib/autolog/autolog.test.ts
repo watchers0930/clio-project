@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AutologItem } from '@/types/autolog';
-import { addDays, todayKst, weekStart, weekPeriod, documentCreatedAt } from './week';
+import { addDays, dateLabel, todayKst, weekStart, weekPeriod, documentCreatedAt } from './week';
 import { checkWriteDate, itemSchema, normalizeKey, parse, targetSchema } from './item-request';
 import { parseTokenIssue } from '@/lib/tokens/token-request';
 import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
@@ -177,4 +177,14 @@ test('화면 결과 색(설계 §21.1 R22) — 반영됨·변화 없음은 성�
   assert.equal(describeResult({ status: 'updated', item: item({ sync_status: 'user_edited' }), sync: { state: 'applied', document_id: 'd' } }).tone, 'info');
   assert.equal(describeResult({ status: 'unchanged', item: item({ sync_status: 'dismissed' }), sync: null }).tone, 'info', '마감 항목은 성공 색이 아님(codex 반례)');
   assert.deepEqual(describeResult(null), { message: null, tone: 'success' });
+});
+
+test('자동 날짜는 요일 없이 MM/DD — 손대지 않은 옛 자동 줄(MM/DD (요))은 다음 반영 때 새 표기로, 사람이 고친 날짜는 유지(12-01 대장)', () => {
+  assert.equal(dateLabel('2026-12-01'), '12/01');
+  const fresh = mergeWeekRows([], [item()]);
+  assert.equal(fresh.rows[0].date, '12/01');
+  const legacy = { ...fresh.rows[0], date: '12/01 (화)' };
+  assert.equal(mergeWeekRows([legacy], [item({ title: '완료한 작업 갱신' })]).rows[0].date, '12/01');
+  const human = { ...fresh.rows[0], date: '12/01 오전' };
+  assert.equal(mergeWeekRows([human], [item({ title: '완료한 작업 갱신' })]).rows[0].date, '12/01 오전');
 });

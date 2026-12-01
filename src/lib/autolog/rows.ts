@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { AutologItem, SyncStatus } from '@/types/autolog';
 import { AUTO_MARK, type WorkRow } from '@/lib/documents/weekly-work-rows';
-import { dateLabel } from './week';
+import { dateLabel, legacyDateLabel } from './week';
 const marker = /\[자동#([0-9a-f]{8})\.([0-9a-f]{4})\]/g;
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 export const rowHash = (r: Pick<WorkRow, 'content' | 'progress'>) => hash(`${r.content.normalize('NFC')}\0${r.progress.normalize('NFC')}`).slice(0, 4);
@@ -45,7 +45,11 @@ export function mergeWeekRows(original: WorkRow[], items: AutologItem[], forceId
         status = 'user_edited';
         // 사람이 고친 옛 행도 비고 표식만 숨은 칸으로 옮긴다 — 옛 해시를 그대로 둬 '사람 수정' 판정은 유지(codex MED)
         if (!current.auto) rows[index] = { ...unmark(current), auto: `${id8}.${m[1]}` };
-      } else rows[index] = stamp({ ...desired, date: current.date, note: current.note }, item.id);
+      } else {
+        // 날짜는 사람이 고쳤을 수 있어 유지하되, 예전 자동 표기 그대로면 새 표기로(같은 주에 두 표기가 섞이지 않게, 12-01 대장)
+        const date = current.date === legacyDateLabel(item.work_date) ? desired.date : current.date;
+        rows[index] = stamp({ ...desired, date, note: current.note }, item.id);
+      }
     } else if (forceIds.includes(item.id) || item.sync_status === 'pending') {
       let insert = 0;
       for (let n = 0; n < rows.length; n++) {
