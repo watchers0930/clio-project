@@ -38,3 +38,33 @@ test('MCP 응답은 항목별 한국어 요약(설계 §21 R6)', async () => {
   assert.match(summarizeList([item]), /2026-12-01 \[k\] 설계 \(완료\)/);
   assert.equal(summarizeList([]), '해당 기간에 올린 작업이 없습니다.');
 });
+
+test('concurrent MCP users keep separate database identities', async t => {
+  const names = ['NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'] as const;
+  const previous = names.map(name => process.env[name]);
+  process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://isolation-test.invalid';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-only-service-key';
+  t.after(() => names.forEach((name, i) => { if (previous[i] === undefined) delete process.env[name]; else process.env[name] = previous[i]; }));
+  const seen: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname.endsWith('/consume_rate_limit')) {
+      const body = JSON.parse(String(init?.body));
+      assert.ok(['alice', 'bob'].includes(body.p_user));
+      return Response.json([{ allowed: true, remaining: 100, reset: new Date(Date.now() + 3600000).toISOString() }]);
+    }
+    assert.ok(url.pathname.endsWith('/autolog_items'));
+    const owner = url.searchParams.get('user_id');
+    assert.ok(owner === 'eq.alice' || owner === 'eq.bob');
+    seen.push(owner);
+    await Promise.resolve();
+    return Response.json([{ work_date: '2026-12-01', task_key: owner, title: owner, progress: '', content: '' }]);
+  });
+  const call = async (owner: string) => payload(await personalMcpHandler(owner)(req({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'autolog_list', arguments: {} } })));
+  const [alice, bob] = await Promise.all([call('alice'), call('bob')]);
+  assert.deepEqual(seen.sort(), ['eq.alice', 'eq.bob']);
+  assert.match(alice.result.content[0].text, /alice/);
+  assert.doesNotMatch(alice.result.content[0].text, /bob/);
+  assert.match(bob.result.content[0].text, /bob/);
+  assert.doesNotMatch(bob.result.content[0].text, /alice/);
+});

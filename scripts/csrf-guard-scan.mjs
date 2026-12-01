@@ -19,6 +19,7 @@ export const GUARD_MODULES = {
   withMutationOrInternal: "@/lib/http/mutation-guard", // 내부 비밀값이 맞으면 통과, 아니면 withMutation
   withSameOrigin: "@/lib/http/mutation-guard", // 출처만 확인 — 로그아웃 전용(토큰 만료여도 동작해야 함)
   withPersonalToken: "@/lib/http/token-guard",
+  withMcpAuth: "@/lib/http/mcp-auth-guard",
   feeMutationGate: "@/lib/maintenance-fees/route-guard",
   bulkTransferMutationGate: "@/lib/bulk-transfer/route-guard",
 };
@@ -137,7 +138,7 @@ function analyzeFunction(fn, imports, delegates, routeKey) {
         const name = calleeName(call, imports, GUARD_MODULES);
         if (name && isReqArg(call, req)) {
           if (name === "withSameOrigin" && !SAME_ORIGIN_ONLY_ROUTES.has(routeKey)) return "unprotected";
-          if (name === "withPersonalToken" && !PERSONAL_TOKEN_ROUTES.has(routeKey)) return "unprotected";
+          if ((name === "withPersonalToken" || name === "withMcpAuth") && !PERSONAL_TOKEN_ROUTES.has(routeKey)) return "unprotected";
           const next = statements[i + 1];
           const cond = next && ts.isIfStatement(next) ? unwrapParens(next.expression) : null;
           const checksError =

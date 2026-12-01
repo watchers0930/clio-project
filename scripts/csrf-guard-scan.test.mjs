@@ -89,6 +89,17 @@ export async function POST(request) {
   if (access.error) return access.error;
   return ok();
 }`;
+test('MCP 가드는 지정 모듈·POST /api/mcp·결과 확인·본문 읽기 순서를 강제한다', () => {
+  const source = tokenRoute.replace('withPersonalToken', 'withMcpAuth').replace('@/lib/http/token-guard', '@/lib/http/mcp-auth-guard');
+  const at = (src, file = 'src/app/api/mcp/route.ts') => scanRouteSource(src, verified, file)[0].status;
+  assert.equal(at(source), 'protected');
+  for (const file of ['src/app/api/memos/route.ts', 'src/app/api/mcp/other/route.ts']) assert.equal(at(source, file), 'unprotected');
+  for (const method of ['PUT', 'PATCH', 'DELETE']) assert.equal(at(source.replace('function POST', `function ${method}`)), 'unprotected');
+  assert.equal(at(source.replace('@/lib/http/mcp-auth-guard', '@/lib/http/fake')), 'unprotected');
+  assert.equal(at(source.replace('if (access.error) return access.error;', '')), 'unprotected');
+  assert.equal(at(source.replace('const access =', 'const body = await request.json(); const access =')), 'unprotected');
+  assert.equal(at("export { POST } from './other';"), 'unknown');
+});
 test("개인 토큰 가드는 POST /api/mcp 에서 결과 확인 시 보호", () => {
   assert.equal(scanRouteSource(tokenRoute, verified, "src/app/api/mcp/route.ts")[0].status, "protected");
   const unchecked = tokenRoute.replace("if (access.error) return access.error;", "");

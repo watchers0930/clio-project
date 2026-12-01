@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
 import { PLATFORM_LABEL } from '@/lib/constants/ui';
+import { resolvePostLoginPath } from '@/lib/auth/safe-redirect';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -29,18 +30,11 @@ export default function LoginPage() {
     try {
       const success = await login(emailVal, passwordVal);
       if (success) {
-        let redirectTo = '/';
-        if (typeof window !== 'undefined') {
-          const params = new URLSearchParams(window.location.search);
-          const raw = params.get('redirect') || '/dashboard';
-          // 잠금 페이지는 로그인 후 자동 진입 금지 → 대시보드로
-          const LOCKED_PATHS = ['/account-credentials', '/memos'];
-          const redirectPath = LOCKED_PATHS.some((p) => raw.startsWith(p)) ? '/dashboard' : raw;
-          params.delete('redirect');
-          const rest = params.toString();
-          redirectTo = rest ? `${redirectPath}?${rest}` : redirectPath;
-        }
-        router.push(redirectTo);
+        // 복귀 주소 규칙(외부 주소·잠금 경로 차단, 구 링크 하위호환)은 프록시와 같은 공용 함수가 정한다
+        const params = new URLSearchParams(window.location.search);
+        const raw = params.get('redirect');
+        params.delete('redirect');
+        router.push(resolvePostLoginPath(raw, params));
       }
     } catch {
       setLocalError('서버에 연결할 수 없습니다.');
