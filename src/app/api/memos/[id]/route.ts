@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
+import { ApiError } from '@/lib/http/api-error';
+import { memoUpdateSchema, parseMemoInput } from '@/lib/memos/memo-service';
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
@@ -16,18 +18,18 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const authUserId = await getAuthUserId(supabase);
     if (!authUserId) return NextResponse.json({ success: false, error: '인증 필요' }, { status: 401 });
 
-    const body = await request.json();
+    // 만들기와 같은 검증(제목·내용 길이·색상·제어 문자) — 수정으로 우회되지 않게
+    let updates: Record<string, unknown>;
+    try { updates = parseMemoInput(memoUpdateSchema, await request.json().catch(() => null)); }
+    catch (e) { if (e instanceof ApiError) return NextResponse.json({ success: false, error: e.message }, { status: e.status }); throw e; }
+    if ('content' in updates && typeof updates.content === 'string' && !updates.content.trim()) updates.content = null;
+    if (Object.keys(updates).length === 0) return NextResponse.json({ success: false, error: '수정할 내용이 없습니다.' }, { status: 400 });
     const admin = createAdminSupabaseClient();
 
     // 본인 확인
     const { data: existing } = await admin.from('memos').select('created_by').eq('id', id).single();
     if (!existing || existing.created_by !== authUserId) {
       return NextResponse.json({ success: false, error: '권한 없음' }, { status: 403 });
-    }
-
-    const updates: Record<string, unknown> = {};
-    for (const key of ['title', 'content', 'color', 'is_pinned']) {
-      if (body[key] !== undefined) updates[key] = body[key];
     }
 
     const { data, error } = await admin

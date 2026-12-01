@@ -5,7 +5,9 @@ import { deleteItem, listItems, upsertItem } from '@/lib/autolog/items-service';
 import type { AutologItem, ItemResult } from '@/types/autolog';
 import { summarizeItemResult, summarizeList } from '@/lib/autolog/result-text';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
-import { createMemo, MEMO_LIMITS } from '@/lib/memos/memo-service';
+import { createMemo, MEMO_LIMITS, memoInputSchema, parseMemoInput } from '@/lib/memos/memo-service';
+import { embedMemo } from '@/lib/memos/memo-embedding';
+import { runAiTask } from '@/lib/http/ai-budget-context';
 import { consumeBudget } from '@/lib/http/rate-limit';
 const instructions = '먼저 autolog_list로 이번 주 항목을 보고 같은 작업의 task_key를 재사용하세요. 제목은 결과 중심으로 2줄(60자) 이내로 요약하고 부가 설명(content)은 넣지 마세요(문서에 쓰이지 않음), 진행률은 쓰지 않으니 넣지 마세요. 커밋 접두어·파일 경로·비밀값·사람 이름은 넣지 마세요.';
 // 응답 = 항목별 한국어 요약 + 구조 데이터(설계 §21 R6)
@@ -35,10 +37,15 @@ export function registerMemoTools(server: McpServer, userId: string) {
     inputSchema: z.object({ title: z.string().min(1).max(MEMO_LIMITS.title), content: z.string().max(MEMO_LIMITS.content).optional() }).strict() },
   args => result(async () => {
     const admin = createAdminSupabaseClient();
+    parseMemoInput(memoInputSchema, args); // 잘못된 요청이 한도를 깎지 않게 검증 먼저
     // AI 가 반복 저장하지 못하게 사람당 시간당 60건(자동기록 쓰기 120/시간과 같은 방식)
     try { await consumeBudget(admin, userId, 'memo:mcp', { limit: 60, windowSeconds: 3600 }); }
-    catch (e) { if (e instanceof ApiError && e.status === 429) throw new ApiError('메모 저장 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.', 429); throw e; }
-    return createMemo(admin, userId, args);
+    catch (e) { if (e instanceof ApiError && e.status === 429) throw new ApiError('메모 저장 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.', 429); throw new ApiError('메모 저장을 일시적으로 사용할 수 없습니다.', 503); }
+    const memo = await createMemo(admin, userId, args);
+    // 화면 저장처럼 임베딩까지 — 실패해도 메모 저장은 성공으로 둔다(AI 사용량 한도 안에서)
+    await runAiTask({ admin, actorId: userId, bucket: 'ai:embedding', internal: false }, () => embedMemo(admin, userId, memo.id))
+      .catch((e) => console.error('[memo_create] embed', e instanceof Error ? e.message.slice(0, 200) : 'unknown'));
+    return memo;
   }, (m) => `메모를 저장했습니다: ${m.title}`));
 }
 export const serverInstructions = `${instructions} 메모 저장 요청에는 memo_create 를 쓰세요.`;
