@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 // 서버 PATCH 검증도 같은 파서를 쓰므로 lib에 둔다(work_rows 구조 계약 단일 출처)
 import { parseWorkRows, workRowsHaveProgress } from '@/lib/documents/weekly-work-rows';
 
@@ -30,6 +30,8 @@ export function WeeklyWorkRowsEditor({
   onChange: (json: string) => void;
 }) {
   const parsed = useMemo(() => parseWorkRows(value), [value]);
+  // 진행율 칸 표시는 편집기를 연 시점에 고정 — 마지막 진행율을 지우고 다시 쓰는 중에 칸이 사라지지 않게(반증 검토 MED)
+  const [showProgress] = useState(() => parsed.ok && workRowsHaveProgress(parsed.rows));
 
   // 손상 데이터는 표로 편집하지 않는다(덮어쓰기·크래시 방지). 원문 유지 + 명시적 복구만 허용.
   if (!parsed.ok) {
@@ -57,7 +59,6 @@ export function WeeklyWorkRowsEditor({
 
   const rows = parsed.rows;
   // 진행율 칸은 진행율을 쓴 기존 문서에서만(표 렌더와 같은 규칙) — 새 문서는 진행율 없이(12-01 대장)
-  const showProgress = workRowsHaveProgress(rows);
   const gridCls = showProgress ? 'grid-cols-[1.1fr_4fr_0.9fr_1.3fr_auto]' : 'grid-cols-[1.1fr_4.9fr_1.3fr_auto]';
   // 편집용: 저장된 행 + 항상 마지막에 빈 입력 행 1개.
   const editRows = [...rows, { ...EMPTY }];

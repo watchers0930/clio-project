@@ -114,10 +114,11 @@ export function buildWeeklyReportDocxChildren(
     // 파싱 실패 시 빈 표
   }
   workRows = workRows.filter((x) => x && (x.date || x.content || x.progress || x.note));
-  // 진행율 칸은 진행율이 있는 문서에만(HTML 양식과 같은 규칙), 날짜 칸은 '12/01 (화)'(9자) 폭 — HTML c-date 와 같은 비율(12-01 대장)
+  // 진행율 칸은 진행율이 있는 문서에만(HTML 양식과 같은 규칙). 날짜 칸은 '12/01 (화)'(9자) 폭 —
+  // Word·한글은 글꼴(11pt)·셀 여백이 커서 HTML(14%)보다 2%p 넓게 둬 줄바꿈 여유 확보(반증 검토 MED)
   const progress = workRowsHaveProgress(workRows);
   workRows = collapseRepeatedDates(workRows);
-  const DATE_W = 14, CONTENT_W = progress ? 56 : 68, PROG_W = 12, NOTE_W = 18;
+  const DATE_W = 16, CONTENT_W = progress ? 54 : 66, PROG_W = 12, NOTE_W = 18;
   const workTableRows: TableRow[] = [
     new TableRow({ children: [
       leaveLabelCell('날짜', fontFamily, fontSize, 1, DATE_W),
