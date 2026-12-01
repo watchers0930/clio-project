@@ -59,7 +59,7 @@ export function ConsentPanel({ view }: { view: OAuthConsentView }) {
       </dl>
 
       <p className="text-[14px] font-medium leading-relaxed text-foreground">
-        허용하면 이 앱이 내 주간업무 작업을 조회·등록·삭제할 수 있습니다.
+        허용하면 이 앱이 내 주간업무 작업을 조회·등록·삭제하고, 클리오 메모를 저장할 수 있습니다.
       </p>
 
       {error && <ConsentNotice tone="alert">{error}</ConsentNotice>}

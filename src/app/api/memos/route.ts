@@ -4,6 +4,8 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
 import { buildIlikeAny } from '@/lib/search/search-text-filter';
+import { ApiError } from '@/lib/http/api-error';
+import { createMemo } from '@/lib/memos/memo-service';
 
 export async function GET(request: NextRequest) {
   try {
@@ -55,32 +57,11 @@ export async function POST(request: NextRequest) {
     const authUserId = await getAuthUserId(supabase);
     if (!authUserId) return NextResponse.json({ success: false, error: '인증 필요' }, { status: 401 });
 
-    const body = await request.json();
-    const { title, content, color } = body;
-
-    if (!title) {
-      return NextResponse.json({ success: false, error: '제목 필수' }, { status: 400 });
-    }
-
-    const admin = createAdminSupabaseClient();
-    const { data, error } = await admin
-      .from('memos')
-      .insert({
-        title,
-        content: content || null,
-        color: color || 'default',
-        created_by: authUserId,
-      })
-      .select()
-      .single();
-
-    if (error) {
-      console.error('[memos/POST]', error.message);
-      return NextResponse.json({ success: false, error: '생성 실패' }, { status: 500 });
-    }
-
+    // 검증·저장은 공용 함수(AI 연결 memo_create 와 같은 경로)
+    const data = await createMemo(createAdminSupabaseClient(), authUserId, await request.json().catch(() => null));
     return NextResponse.json({ success: true, data });
   } catch (err) {
+    if (err instanceof ApiError) return NextResponse.json({ success: false, error: err.message }, { status: err.status });
     console.error('[memos/POST] error:', err);
     return NextResponse.json({ success: false, error: '서버 오류' }, { status: 500 });
   }

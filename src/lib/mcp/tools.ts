@@ -4,6 +4,9 @@ import { ApiError } from '@/lib/http/api-error';
 import { deleteItem, listItems, upsertItem } from '@/lib/autolog/items-service';
 import type { AutologItem, ItemResult } from '@/types/autolog';
 import { summarizeItemResult, summarizeList } from '@/lib/autolog/result-text';
+import { createAdminSupabaseClient } from '@/lib/supabase/admin';
+import { createMemo, MEMO_LIMITS } from '@/lib/memos/memo-service';
+import { consumeBudget } from '@/lib/http/rate-limit';
 const instructions = '먼저 autolog_list로 이번 주 항목을 보고 같은 작업의 task_key를 재사용하세요. 제목은 결과 중심으로 2줄(60자) 이내로 요약하고 부가 설명(content)은 넣지 마세요(문서에 쓰이지 않음), 진행률은 쓰지 않으니 넣지 마세요. 커밋 접두어·파일 경로·비밀값·사람 이름은 넣지 마세요.';
 // 응답 = 항목별 한국어 요약 + 구조 데이터(설계 §21 R6)
 async function result<T>(call: () => Promise<T>, summarize: (data: T) => string) {
@@ -25,4 +28,17 @@ export function registerAutologTools(server: McpServer, userId: string, client =
     inputSchema: z.object({ date: z.string(), task_key: z.string().min(1).max(200) }).strict() },
   args => result(() => deleteItem(userId, args), (r: ItemResult) => summarizeItemResult(r)));
 }
-export const serverInstructions = instructions;
+// 메모 — 아이디어·정리 내용을 클리오 메모에 저장(12-01 대장). 메모 화면은 일반 글(줄바꿈 유지)이라 마크다운 기호를 쓰지 않게 안내
+const memoInstructions = `대화에서 정리한 아이디어·내용을 클리오 메모로 저장합니다. 제목은 핵심 한 줄(${MEMO_LIMITS.title}자 이내), 내용은 줄바꿈으로 구분한 일반 글로 쓰고 #·*·표 같은 마크다운 기호는 쓰지 마세요(메모 화면에 기호가 그대로 보임). 비밀값·개인 연락처는 넣지 마세요.`;
+export function registerMemoTools(server: McpServer, userId: string) {
+  server.registerTool('memo_create', { title: '클리오 메모 저장', description: memoInstructions,
+    inputSchema: z.object({ title: z.string().min(1).max(MEMO_LIMITS.title), content: z.string().max(MEMO_LIMITS.content).optional() }).strict() },
+  args => result(async () => {
+    const admin = createAdminSupabaseClient();
+    // AI 가 반복 저장하지 못하게 사람당 시간당 60건(자동기록 쓰기 120/시간과 같은 방식)
+    try { await consumeBudget(admin, userId, 'memo:mcp', { limit: 60, windowSeconds: 3600 }); }
+    catch (e) { if (e instanceof ApiError && e.status === 429) throw new ApiError('메모 저장 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.', 429); throw e; }
+    return createMemo(admin, userId, args);
+  }, (m) => `메모를 저장했습니다: ${m.title}`));
+}
+export const serverInstructions = `${instructions} 메모 저장 요청에는 memo_create 를 쓰세요.`;

@@ -14,7 +14,7 @@ test('MCP initialize, Korean tool schemas, notifications and library input valid
   const initialized = await payload(await handler(req({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1' } } })));
   assert.equal(initialized.result.serverInfo.name, 'clio-autolog');
   const tools = await payload(await handler(req({ jsonrpc: '2.0', id: 2, method: 'tools/list' })));
-  assert.deepEqual(tools.result.tools.map((t: { name: string }) => t.name).sort(), ['autolog_delete','autolog_list','autolog_upsert']);
+  assert.deepEqual(tools.result.tools.map((t: { name: string }) => t.name).sort(), ['autolog_delete','autolog_list','autolog_upsert','memo_create']);
   const invalid = await payload(await handler(req({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'autolog_upsert', arguments: { task_key: '한글', title: '한'.repeat(61) } } })));
   assert.equal(invalid.result.isError, true);
   const notification = await handler(req({ jsonrpc: '2.0', method: 'notifications/initialized' }));
