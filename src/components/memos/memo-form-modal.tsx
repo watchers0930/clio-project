@@ -99,11 +99,14 @@ export default function MemoFormModal({ open, onClose, onSubmit, memo, initialDa
         style={{
           width: '100%',
           maxWidth: 480,
+          maxHeight: '85vh',
           margin: '0 16px',
           background: 'white',
           borderRadius: 20,
           boxShadow: '0 24px 64px rgba(0,0,0,0.18)',
           overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
           transform: visible ? 'translateY(0) scale(1)' : 'translateY(12px) scale(0.97)',
           transition: 'transform 0.22s cubic-bezier(0.34,1.56,0.64,1), opacity 0.2s',
           opacity: visible ? 1 : 0,
@@ -115,11 +118,12 @@ export default function MemoFormModal({ open, onClose, onSubmit, memo, initialDa
             height: 5,
             background: `linear-gradient(90deg, ${accentHex}, ${accentHex}99)`,
             transition: 'background 0.3s',
+            flexShrink: 0,
           }}
         />
 
         {/* 헤더 */}
-        <div className="flex items-center justify-between px-[38px] pt-[34px] pb-[30px]">
+        <div className="flex items-center justify-between flex-shrink-0 px-[38px] pt-[34px] pb-[30px]">
           <div>
             <h2 className="text-[17px] font-bold text-foreground">
               {isEdit ? '메모 수정' : '새 메모'}
@@ -137,7 +141,7 @@ export default function MemoFormModal({ open, onClose, onSubmit, memo, initialDa
         </div>
 
         {/* 본문 */}
-        <div className="px-[38px] pb-[38px] flex flex-col">
+        <div className="overflow-y-auto px-[38px] pb-[38px] flex flex-col" style={{ minHeight: 0 }}>
           {/* 색상 선택 */}
           <div className="flex items-center gap-2.5 mb-[10px]">
             {COLORS.map((c) => (

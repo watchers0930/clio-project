@@ -60,6 +60,7 @@ export default function MemoViewModal({ memo, open, onClose, onEdit, onSearch, o
         style={{
           width: '100%',
           maxWidth: 480,
+          maxHeight: '85vh',
           margin: '0 16px',
           background: 'white',
           borderRadius: 20,
@@ -103,7 +104,7 @@ export default function MemoViewModal({ memo, open, onClose, onEdit, onSearch, o
         </div>
 
         {/* 내용 */}
-        <div className="overflow-y-auto px-[38px] pb-[38px] flex-1 flex flex-col gap-4">
+        <div className="overflow-y-auto px-[38px] pb-[38px] flex-1 flex flex-col gap-4" style={{ minHeight: 0 }}>
           <div className="h-[3px] rounded-full" style={{ background: `linear-gradient(90deg, ${accentColor}, ${accentColor}99)` }} />
           <div className="rounded-2xl border border-border bg-surface-tertiary px-4 py-3">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-foreground-secondary">Document Connection</p>
