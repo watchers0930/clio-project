@@ -5,7 +5,8 @@ import { dateLabel } from './week';
 const marker = /\[자동#([0-9a-f]{8})\.([0-9a-f]{4})\]/g;
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 export const rowHash = (r: Pick<WorkRow, 'content' | 'progress'>) => hash(`${r.content.normalize('NFC')}\0${r.progress.normalize('NFC')}`).slice(0, 4);
-export const itemContent = (i: AutologItem) => i.content ? `${i.title} — ${i.content}` : i.title;
+// 문서 줄에는 제목(결과 요약)만 — 부가 설명(content)은 넣지 않는다. 제목 60자 = 내용 칸 최대 2줄(12-01 대장)
+export const itemContent = (i: AutologItem) => i.title;
 // 표식 목록 = 숨은 칸(auto) + 옛 방식의 비고 표식. 옛 표식은 다음 반영 때 stamp 가 숨은 칸으로 옮긴다(12-01 대장 '비고는 넣지 마')
 const marks = (r: WorkRow) => [...(r.auto && AUTO_MARK.test(r.auto) ? [r.auto.split('.')] : []),
   ...[...r.note.matchAll(marker)].map(m => [m[1], m[2]])];

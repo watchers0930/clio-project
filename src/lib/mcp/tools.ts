@@ -4,7 +4,7 @@ import { ApiError } from '@/lib/http/api-error';
 import { deleteItem, listItems, upsertItem } from '@/lib/autolog/items-service';
 import type { AutologItem, ItemResult } from '@/types/autolog';
 import { summarizeItemResult, summarizeList } from '@/lib/autolog/result-text';
-const instructions = '먼저 autolog_list로 이번 주 항목을 보고 같은 작업의 task_key를 재사용하세요. 제목은 결과 중심 한 줄, 내용은 제목 정도 길이의 한 줄, 진행률은 쓰지 않으니 넣지 마세요. 커밋 접두어·파일 경로·비밀값·사람 이름은 넣지 마세요.';
+const instructions = '먼저 autolog_list로 이번 주 항목을 보고 같은 작업의 task_key를 재사용하세요. 제목은 결과 중심으로 2줄(60자) 이내로 요약하고 부가 설명(content)은 넣지 마세요(문서에 쓰이지 않음), 진행률은 쓰지 않으니 넣지 마세요. 커밋 접두어·파일 경로·비밀값·사람 이름은 넣지 마세요.';
 // 응답 = 항목별 한국어 요약 + 구조 데이터(설계 §21 R6)
 async function result<T>(call: () => Promise<T>, summarize: (data: T) => string) {
   try {

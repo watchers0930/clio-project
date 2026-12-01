@@ -38,9 +38,9 @@ test('server input normalization, strict shapes and exact date window', () => {
 test('marker identity, replacement, manual dates and notes remain intact', () => {
   const first = mergeWeekRows([], [item()]);
   const row = { ...first.rows[0], date: '직접 쓴 날짜', note: `비고 ${first.rows[0].note} 뒤 글` };
-  const merged = mergeWeekRows([row], [item({ content: '새 설명', sync_status: 'applied' })]);
+  const merged = mergeWeekRows([row], [item({ title: '새 결과', sync_status: 'applied' })]);
   assert.equal(merged.rows[0].date, '직접 쓴 날짜');
-  assert.match(merged.rows[0].content, /새 설명/);
+  assert.equal(merged.rows[0].content, '새 결과');
   assert.match(merged.rows[0].note, /비고.*뒤 글/);
   assert.doesNotMatch(merged.rows[0].note, /자동#/, '비고에는 표식을 넣지 않는다');
   assert.match(merged.rows[0].auto ?? '', /^12345678\.[0-9a-f]{4}$/);
@@ -83,7 +83,7 @@ test('removed marker reattaches, deleting removes only unmodified automatic rows
 test('insertion preserves manual row order, NFC hashing and markdown escape', () => {
   const manual = (s: string) => ({ date: '', content: s, progress: '', note: '' });
   const result = mergeWeekRows([manual('첫째'), manual('둘째')], [item()]);
-  assert.equal(result.rows[0].content, '완료한 작업 — 설명');
+  assert.equal(result.rows[0].content, '완료한 작업');
   assert.deepEqual(result.rows.slice(1).map(r => r.content), ['첫째', '둘째']);
   assert.equal(rowHash({ content: 'é', progress: '' }), rowHash({ content: 'e\u0301', progress: '' }));
   assert.match(rowsMarkdown([manual('<script>|\n')]), /&lt;script&gt;\\\| /);
@@ -145,6 +145,14 @@ test('자동 행에는 진행율을 넣지 않는다 — 예전에 진행률이 
   const migrated = mergeWeekRows([{ ...legacy, auto: `12345678.${rowHash(legacy)}` }], [item({ progress: '완료', sync_status: 'applied' })]);
   assert.equal(migrated.rows[0].progress, '');
   assert.equal(migrated.results[0].sync_status, 'applied');
+});
+test('문서 줄에는 제목만 — 부가 설명은 넣지 않고, 예전 "제목 — 설명" 자동 줄도 다음 반영 때 제목만으로(12-01 대장)', () => {
+  const it = item({ title: '결과 요약', content: '부가 설명' });
+  assert.equal(mergeWeekRows([], [it]).rows[0].content, '결과 요약');
+  const legacy = { date: '12/01 (화)', content: '결과 요약 — 부가 설명', progress: '', note: '' };
+  const old = { ...legacy, auto: `12345678.${rowHash(legacy)}` };
+  const next = mergeWeekRows([old], [{ ...it, sync_status: 'applied' }]);
+  assert.equal(next.rows[0].content, '결과 요약'); assert.equal(next.results[0].sync_status, 'applied');
 });
 test('body limit applies even without Content-Length', async () => {
   await assert.rejects(boundedText(new Request('https://test/api', { method: 'POST', body: 'x'.repeat(65537) })), /64KB/);
