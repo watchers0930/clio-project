@@ -4,7 +4,8 @@ import type { AutologItem } from '@/types/autolog';
 import { addDays, todayKst, weekStart, weekPeriod, documentCreatedAt } from './week';
 import { checkWriteDate, itemSchema, normalizeKey, parse, targetSchema } from './item-request';
 import { parseTokenIssue } from '@/lib/tokens/token-request';
-import { mergeWeekRows, rowHash, rowsMarkdown } from './rows';
+import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
+import { itemContent, mergeWeekRows, rowHash, rowsMarkdown } from './rows';
 import { boundedText } from '@/lib/http/bounded-body';
 function item(patch: Partial<AutologItem> = {}): AutologItem {
   return { id: '12345678-0000-4000-8000-000000000001', user_id: 'owner', work_date: '2026-12-01', task_key: 'test',
@@ -41,7 +42,19 @@ test('marker identity, replacement, manual dates and notes remain intact', () =>
   assert.equal(merged.rows[0].date, '직접 쓴 날짜');
   assert.match(merged.rows[0].content, /새 설명/);
   assert.match(merged.rows[0].note, /비고.*뒤 글/);
-  assert.match(merged.rows[0].note, /\[자동#12345678\.[0-9a-f]{4}\]/);
+  assert.doesNotMatch(merged.rows[0].note, /자동#/, '비고에는 표식을 넣지 않는다');
+  assert.match(merged.rows[0].auto ?? '', /^12345678\.[0-9a-f]{4}$/);
+});
+test('옛 비고 표식은 다음 반영 때 숨은 칸으로 옮기고, 파서는 숨은 칸을 유지·위조 형식은 버린다', () => {
+  const legacy = { date: '12/01 (화)', content: '완료한 작업 — 설명', progress: '완료', note: '사람 비고 [자동#12345678.0000]' };
+  const moved = mergeWeekRows([legacy], [item({ sync_status: 'applied' })], [item().id]).rows;
+  assert.equal(moved.length, 1);
+  assert.equal(moved[0].note, '사람 비고');
+  assert.match(moved[0].auto ?? '', /^12345678\.[0-9a-f]{4}$/);
+  const json = JSON.stringify([{ ...moved[0] }, { date: '', content: '사람', progress: '', note: '', auto: '<script>' }]);
+  const parsed = parseWorkRows(json);
+  assert.ok(parsed.ok);
+  if (parsed.ok) { assert.equal(parsed.rows[0].auto, moved[0].auto); assert.equal('auto' in parsed.rows[1], false); }
 });
 test('human edits require explicit restore; missing rows never reappear during reconciliation', () => {
   const first = mergeWeekRows([], [item()]);
@@ -55,12 +68,15 @@ test('human edits require explicit restore; missing rows never reappear during r
 });
 test('removed marker reattaches, deleting removes only unmodified automatic rows', () => {
   const r = mergeWeekRows([], [item()]).rows[0];
-  assert.equal(mergeWeekRows([{ ...r, note: '사람 비고' }], [item()]).rows.length, 1);
-  assert.match(mergeWeekRows([{ ...r, note: '사람 비고' }], [item()]).rows[0].note, /사람 비고.*자동#/);
+  const unmarked = { date: r.date, content: r.content, progress: r.progress, note: '사람 비고' };
+  assert.equal(mergeWeekRows([unmarked], [item()]).rows.length, 1);
+  assert.equal(mergeWeekRows([unmarked], [item()]).rows[0].note, '사람 비고');
+  assert.match(mergeWeekRows([unmarked], [item()]).rows[0].auto ?? '', /^12345678\./);
   assert.equal(mergeWeekRows([r], [item({ sync_status: 'deleting' })]).rows.length, 0);
   const edited = mergeWeekRows([{ ...r, content: '사람 글' }], [item({ sync_status: 'deleting' })]);
   assert.equal(edited.rows[0].content, '사람 글');
   assert.doesNotMatch(edited.rows[0].note, /자동#/);
+  assert.equal(edited.rows[0].auto, undefined);
   // 항목 기록이 없는(이미 지워진·남의) 표시 행은 보존 — 행 제거는 deleting 으로만(R13)
   assert.equal(mergeWeekRows([r], []).rows.length, 1);
 });
@@ -77,7 +93,7 @@ test('모르는 표시가 붙은 행(남의·지난주 자동 행 복사)은 해
   const current = item({ id: 'abcdef12-0000-4000-8000-000000000001' });
   const result = mergeWeekRows([copied], [current]);
   assert.equal(result.rows.length, 2);
-  assert.deepEqual(result.rows.find(r => r.note.includes('12345678')), copied);
+  assert.deepEqual(result.rows.find(r => r.auto?.startsWith('12345678')), copied);
   assert.deepEqual(mergeWeekRows([copied], []).rows, [copied], '내 항목이 하나도 없는 주에서도 보존');
   const multiple = { ...copied, note: `${copied.note} [자동#87654321.${rowHash(copied)}]` };
   assert.deepEqual(mergeWeekRows([multiple], []).rows, [multiple]);
@@ -88,7 +104,39 @@ test('행 제거는 이번 주 내 항목의 삭제(deleting)로만 — 해시�
   assert.deepEqual(mergeWeekRows([row], [{ ...mine, sync_status: 'deleting' }]).rows, []);
   const edited = { ...row, content: '사람이 고친 문장' };
   const kept = mergeWeekRows([edited], [{ ...mine, sync_status: 'deleting' }]).rows;
-  assert.equal(kept.length, 1); assert.equal(kept[0].content, '사람이 고친 문장'); assert.doesNotMatch(kept[0].note, /자동#/);
+  assert.equal(kept.length, 1); assert.equal(kept[0].content, '사람이 고친 문장'); assert.doesNotMatch(kept[0].note, /자동#/); assert.equal(kept[0].auto, undefined);
+});
+test('표식이 섞인 행은 사람 행 — 남의 숨은 표식+내 비고 표식이면 지우거나 덮지 않는다(codex HIGH 반례)', () => {
+  const mine = item();
+  const row = mergeWeekRows([], [mine]).rows[0];
+  const mixed = { ...row, auto: 'abcdef12.0000', note: `[자동#12345678.${rowHash(row)}]` };
+  assert.equal(mergeWeekRows([mixed], [{ ...mine, sync_status: 'deleting' }]).rows.length, 1);
+  assert.equal(mergeWeekRows([mixed], [{ ...mine, content: '바뀐 설명', sync_status: 'applied' }]).rows[0].content, row.content);
+  const legacyTwo = { ...row, auto: undefined, note: `[자동#87654321.0000] [자동#12345678.${rowHash(row)}]` };
+  assert.equal(mergeWeekRows([legacyTwo], [{ ...mine, sync_status: 'deleting' }]).rows.length, 1);
+});
+test('A·B 표식이 섞인 행은 A 삭제 뒤에도 B 가 다시 잡지 않는다 — 섞인 행은 끝까지 사람 행(codex HIGH 2차 반례)', () => {
+  const a = item(), b = item({ id: 'abcdef12-0000-4000-8000-000000000002', content: '다른 일' });
+  const row = { date: '12/01 (화)', content: itemContent(b), progress: '완료', note: '사람 메모 [자동#12345678.0000]', auto: `abcdef12.${rowHash({ content: itemContent(b), progress: '완료' })}` };
+  const once = mergeWeekRows([row], [{ ...a, sync_status: 'deleting' }, { ...b, sync_status: 'deleting' }]);
+  assert.deepEqual(once.rows, [row]);
+  const twice = mergeWeekRows([row], [{ ...b, content: '바뀜', sync_status: 'applied' }]);
+  assert.deepEqual(twice.rows, [row]);
+  const sameItemTwoHashes = { ...row, auto: undefined, note: `[자동#12345678.${rowHash(row)}] [자동#12345678.0000]` };
+  assert.deepEqual(mergeWeekRows([sameItemTwoHashes], [{ ...a, sync_status: 'applied' }]).rows, [sameItemTwoHashes]);
+});
+test('표식 없는 사람 행은 내용이 같아도 항목 삭제로 지우지 않는다(codex HIGH 3차 반례)', () => {
+  const human = { date: '직접', content: itemContent(item()), progress: item().progress, note: '사람' };
+  assert.deepEqual(mergeWeekRows([human], [item({ sync_status: 'deleting' })]).rows, [human]);
+});
+test('사람이 고친 옛 행도 비고 표식은 숨은 칸으로 옮기고 사람 수정 판정은 유지(codex MED)', () => {
+  const legacy = { date: '12/01 (화)', content: '사람이 고친 문장', progress: '완료', note: '메모 [자동#12345678.0000]' };
+  const once = mergeWeekRows([legacy], [item({ sync_status: 'applied' })]);
+  assert.equal(once.results[0].sync_status, 'user_edited');
+  assert.equal(once.rows[0].note, '메모');
+  assert.equal(once.rows[0].auto, '12345678.0000');
+  assert.equal(mergeWeekRows(once.rows, [item({ sync_status: 'user_edited' })]).results[0].sync_status, 'user_edited');
+  assert.equal(mergeWeekRows(once.rows, [item({ sync_status: 'user_edited' })]).rows[0].content, '사람이 고친 문장');
 });
 test('body limit applies even without Content-Length', async () => {
   await assert.rejects(boundedText(new Request('https://test/api', { method: 'POST', body: 'x'.repeat(65537) })), /64KB/);
