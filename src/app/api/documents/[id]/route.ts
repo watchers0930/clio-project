@@ -13,7 +13,8 @@ import { loadDocumentDetail } from '@/lib/documents/document-detail-ops';
 import { composeInputsContent, inputValuesRecord, preserveServerOwnedInputs, readDocumentInputs, sameInputs, splitInputsContent } from '@/lib/documents/embedded-inputs';
 import { resolveDocumentInputForm } from '@/lib/documents/resolve-input-form';
 import { validateDocumentInputs } from '@/lib/documents/input-validation';
-import { keepUnseenAutoRows, parseWorkRows } from '@/lib/documents/weekly-work-rows';
+import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
+import { reconcileSavedRows } from '@/lib/autolog/rows';
 
 export async function GET(
   _request: NextRequest,
@@ -121,11 +122,11 @@ export async function PATCH(
         const nextInputs = preserveServerOwnedInputs(prev.hasInputs ? prev.inputs : null, split.inputValues);
         const invalid = inputsViolation(current, prev.hasInputs ? prev.inputs : null, nextInputs);
         if (invalid) return NextResponse.json(invalid, { status: 400 });
-        // 편집창을 열어 둔 사이 AI 연결이 넣은 자동 행은 이 저장이 지우지 않는다(화면이 본 적 없는 행만 보존)
+        // 편집창을 열어 둔 사이 AI 연결이 넣거나 지우거나 고친 자동 행을 이 저장이 되돌리지 않는다(사람이 고친 행은 화면 값 그대로)
         if (validated.baseAutoMarks && typeof nextInputs.work_rows === 'string' && prev.hasInputs) {
           const now = parseWorkRows(prev.inputs.work_rows ?? '');
           const sent = parseWorkRows(nextInputs.work_rows);
-          if (now.ok && sent.ok) nextInputs.work_rows = JSON.stringify(keepUnseenAutoRows(now.rows, sent.rows, validated.baseAutoMarks));
+          if (now.ok && sent.ok) nextInputs.work_rows = JSON.stringify(reconcileSavedRows(now.rows, sent.rows, validated.baseAutoMarks));
         }
         dbUpdates.input_values = nextInputs;
       }

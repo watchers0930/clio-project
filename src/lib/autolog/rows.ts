@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AutologItem, SyncStatus } from '@/types/autolog';
-import { AUTO_MARK, NOTE_AUTO_MARK as marker, type WorkRow } from '@/lib/documents/weekly-work-rows';
+import { AUTO_MARK, NOTE_AUTO_MARK as marker, keepUnseenAutoRows, type WorkRow } from '@/lib/documents/weekly-work-rows';
 import { dateLabel, legacyDateLabel } from './week';
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 export const rowHash = (r: Pick<WorkRow, 'content' | 'progress'>) => hash(`${r.content.normalize('NFC')}\0${r.progress.normalize('NFC')}`).slice(0, 4);
@@ -12,6 +12,32 @@ const marks = (r: WorkRow) => [...(r.auto && AUTO_MARK.test(r.auto) ? [r.auto.sp
 const unmark = (row: WorkRow): WorkRow => ({ date: row.date, content: row.content, progress: row.progress, note: row.note.replace(marker, '').trimEnd() });
 function stamp(row: WorkRow, id: string): WorkRow {
   return { ...unmark(row), auto: `${id.slice(0, 8)}.${rowHash(row)}` };
+}
+/**
+ * 화면 저장(PATCH)과 그 사이 자동기록 변경을 맞춘다 — 편집창을 열어 둔 동안 AI 연결이 한 일을 화면의 옛 값이 되돌리지 않게.
+ * current: 지금 DB 행 / submitted: 화면이 보낸 행 / seen: 화면이 불러올 때 본 자동 행 표식
+ * 1) 추가: 화면이 못 본 자동 행은 보존(keepUnseenAutoRows)
+ * 2) 삭제: 화면이 봤고 손대지 않은(해시 일치) 자동 행이 DB 에서 사라졌으면 화면 값으로 되살리지 않는다(고아 자동 행 방지)
+ * 3) 갱신: 화면이 손대지 않은 자동 행은 DB 의 최신 내용을 쓴다(날짜·비고는 화면 값 유지)
+ * 사람이 고친 행(해시 불일치)·표식이 섞인 행은 언제나 화면 값 그대로.
+ */
+export function reconcileSavedRows(current: WorkRow[], submitted: WorkRow[], seen: readonly string[]): WorkRow[] {
+  const single = (r: WorkRow) => { const ms = marks(r); return ms.length === 1 ? ms[0] : undefined; };
+  const inDb = new Map<string, WorkRow>();
+  for (const r of current) { const m = single(r); if (m && !inDb.has(m[0])) inDb.set(m[0], r); }
+  const seenSet = new Set(seen);
+  const kept: WorkRow[] = [];
+  for (const row of submitted) {
+    const m = single(row);
+    if (!m || rowHash(row) !== m[1]) { kept.push(row); continue; }
+    const db = inDb.get(m[0]);
+    if (!db) { if (!seenSet.has(m[0])) kept.push(row); continue; }
+    const dbMark = single(db);
+    // DB 쪽도 손대지 않은 자동 행일 때만 최신 내용으로(표식·해시도 DB 것으로 — 옛 비고 표식이 숨은 칸으로 옮겨진 경우 포함)
+    if (dbMark && rowHash(db) === dbMark[1] && db.auto) kept.push({ ...unmark(row), content: db.content, progress: db.progress, auto: db.auto });
+    else kept.push(row);
+  }
+  return keepUnseenAutoRows(current, kept, seen);
 }
 export interface RowResult { id: string; sync_status: SyncStatus; updated_at: string; }
 // 행 제거는 '이번 주 내 항목의 삭제(deleting)'로만 한다. 모르는 표시가 붙은 행(남의·지난주 자동 행을 복사해 온 것 등)은

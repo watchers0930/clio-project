@@ -5,7 +5,7 @@ import { addDays, dateLabel, todayKst, weekStart, weekPeriod, documentCreatedAt 
 import { checkWriteDate, itemSchema, normalizeKey, parse, targetSchema } from './item-request';
 import { parseTokenIssue } from '@/lib/tokens/token-request';
 import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
-import { itemContent, mergeWeekRows, rowHash, rowsMarkdown } from './rows';
+import { itemContent, mergeWeekRows, reconcileSavedRows, rowHash, rowsMarkdown } from './rows';
 import { boundedText } from '@/lib/http/bounded-body';
 function item(patch: Partial<AutologItem> = {}): AutologItem {
   return { id: '12345678-0000-4000-8000-000000000001', user_id: 'owner', work_date: '2026-12-01', task_key: 'test',
@@ -187,4 +187,40 @@ test('자동 날짜는 요일 없이 MM/DD — 손대지 않은 옛 자동 줄(M
   assert.equal(mergeWeekRows([legacy], [item({ title: '완료한 작업 갱신' })]).rows[0].date, '12/01');
   const human = { ...fresh.rows[0], date: '12/01 오전' };
   assert.equal(mergeWeekRows([human], [item({ title: '완료한 작업 갱신' })]).rows[0].date, '12/01 오전');
+});
+
+test('reconcileSavedRows: 편집 중 자동기록이 넣고·지우고·고친 행을 화면 저장이 되돌리지 않는다', () => {
+  const auto = (id8: string, content: string, extra: Partial<{ date: string; note: string }> = {}) => {
+    const base = { date: '12/01', content, progress: '', note: '', ...extra };
+    return { ...base, auto: `${id8}.${rowHash(base)}` };
+  };
+  const human = { date: '12/01', content: '사람이 쓴 줄', progress: '', note: '' };
+  const a = auto('aaaaaaaa', 'A'), b = auto('bbbbbbbb', 'B'), c = auto('cccccccc', 'C');
+  const seenAB = ['aaaaaaaa', 'bbbbbbbb'];
+  // 추가: 못 본 C 는 보존
+  assert.deepEqual(reconcileSavedRows([a, b, c], [a, b, human], seenAB).map(r => r.content), ['A', 'B', 'C', '사람이 쓴 줄']);
+  // 삭제: 화면이 봤고 손대지 않은 B 가 DB 에서 지워졌으면 되살리지 않는다
+  assert.deepEqual(reconcileSavedRows([a], [a, b, human], seenAB).map(r => r.content), ['A', '사람이 쓴 줄']);
+  // 삭제됐어도 사람이 고친 B 는 화면 값 그대로 남긴다(사람 내용 비파괴)
+  const bEdited = { ...b, content: 'B 를 사람이 고침' };
+  assert.deepEqual(reconcileSavedRows([a], [a, bEdited], seenAB).map(r => r.content), ['A', 'B 를 사람이 고침']);
+  // 갱신: 손대지 않은 B 는 DB 최신 내용으로, 화면에서 바꾼 날짜·비고는 유지
+  const bNew = auto('bbbbbbbb', 'B 새 제목');
+  const bWithNote = { ...b, date: '12/02', note: '메모' };
+  const merged = reconcileSavedRows([a, bNew], [a, bWithNote], seenAB);
+  assert.deepEqual(merged[1], { date: '12/02', content: 'B 새 제목', progress: '', note: '메모', auto: bNew.auto });
+  // 갱신: 사람이 고친 B 는 DB 최신 내용으로 덮지 않는다
+  assert.equal(reconcileSavedRows([a, bNew], [a, bEdited], seenAB)[1].content, 'B 를 사람이 고침');
+  // 옛 비고 표식 행을 화면이 보내도 새 형식 행과 두 줄이 되지 않는다
+  const legacyB = { date: '12/01', content: 'B', progress: '', note: `[자동#bbbbbbbb.${rowHash({ content: 'B', progress: '' })}]` };
+  const fromLegacy = reconcileSavedRows([a, b], [a, legacyB], ['aaaaaaaa']);
+  assert.equal(fromLegacy.length, 2);
+  assert.deepEqual(fromLegacy[1], b);
+  // 변화가 없으면 보낸 그대로(행 수·순서·값 불변)
+  assert.deepEqual(reconcileSavedRows([a, b, human], [a, human, b], seenAB), [a, human, b]);
+  // 병합 결과는 다음 자동기록 반영에서 그대로 유지된다(상태 applied, 행 불변)
+  const itemB = item({ id: 'bbbbbbbb-0000-4000-8000-000000000001', title: 'B 새 제목', sync_status: 'applied' });
+  const next = mergeWeekRows(merged.filter(r => r.auto?.startsWith('bbbbbbbb')), [itemB]);
+  assert.equal(next.results[0].sync_status, 'applied');
+  assert.equal(next.rows[0].content, 'B 새 제목');
 });
