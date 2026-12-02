@@ -130,7 +130,8 @@ export function buildWeeklyReportDocxChildren(
   const bodyRows = workRows.length ? workRows : [{ date: '', content: '', progress: '', note: '' }];
   for (const row of bodyRows) {
     workTableRows.push(new TableRow({
-      height: { value: 700, rule: HeightRule.ATLEAST },
+      // 최소 높이는 한 줄 기준(HTML 9mm와 맞춤) — 긴 내용은 ATLEAST 라 글 길이만큼 늘어난다
+      height: { value: 510, rule: HeightRule.ATLEAST },
       children: [
         leaveValueCell(row.date ?? '', fontFamily, fontSize, 1, DATE_W),
         leaveValueCell(row.content ?? '', fontFamily, fontSize, 1, CONTENT_W, VerticalAlign.TOP),

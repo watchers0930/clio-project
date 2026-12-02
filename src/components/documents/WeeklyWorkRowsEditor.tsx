@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 // 서버 PATCH 검증도 같은 파서를 쓰므로 lib에 둔다(work_rows 구조 계약 단일 출처)
 import { parseWorkRows, workRowsHaveProgress } from '@/lib/documents/weekly-work-rows';
+import { AutoGrowTextarea } from '@/components/ui/auto-grow-textarea';
 
 export interface WorkRow {
   date: string;
@@ -72,6 +73,10 @@ export function WeeklyWorkRowsEditor({
 
   const cellCls =
     'w-full px-3 py-2.5 border-0 bg-transparent text-sm text-foreground placeholder:text-foreground-quaternary focus:outline-none focus:ring-2 focus:ring-primary focus:bg-white rounded';
+  // 내용·비고는 길어지면 칸 높이가 글 길이만큼 늘어난다(출력 표는 줄바꿈을 안 그리므로 줄바꿈 입력은 막음)
+  const growCls = `${cellCls} block`;
+  // 전역 textarea 규칙(@layer 밖)을 이기려면 inline — 옆 input 칸(py-2.5 px-3)과 같은 여백
+  const growStyle = { padding: '10px 12px', lineHeight: 1.5 };
 
   return (
     <div>
@@ -93,9 +98,9 @@ export function WeeklyWorkRowsEditor({
           return (
             <div key={index} className={`grid ${gridCls} border-t border-border items-center`}>
               <input className={cellCls} placeholder={isLast ? '예: 10/21 (화)' : ''} value={row.date} onChange={(e) => updateCell(index, 'date', e.target.value)} />
-              <input className={cellCls} placeholder={isLast ? '업무 내용' : ''} value={row.content} onChange={(e) => updateCell(index, 'content', e.target.value)} />
+              <AutoGrowTextarea singleLine className={growCls} style={growStyle} placeholder={isLast ? '업무 내용' : ''} value={row.content} onChange={(v) => updateCell(index, 'content', v)} />
               {showProgress && <input className={cellCls} placeholder={isLast ? '예: 50%' : ''} value={row.progress} onChange={(e) => updateCell(index, 'progress', e.target.value)} />}
-              <input className={cellCls} placeholder={isLast ? '비고' : ''} value={row.note} onChange={(e) => updateCell(index, 'note', e.target.value)} />
+              <AutoGrowTextarea singleLine className={growCls} style={growStyle} placeholder={isLast ? '비고' : ''} value={row.note} onChange={(v) => updateCell(index, 'note', v)} />
               {isLast ? (
                 <span style={{ width: 36 }} />
               ) : (
