@@ -74,6 +74,23 @@ export function keepUnseenAutoRows(current: WorkRow[], submitted: WorkRow[], see
   return result;
 }
 
+/** 자동기록이 함께 관리하는 칸 — 편집창을 열어 둔 사이 자동기록이 바꿀 수 있다 */
+export const WEEK_AUTO_FIELDS = ['report_period', 'report_date'] as const;
+export type WeekAutoFields = Partial<Record<(typeof WEEK_AUTO_FIELDS)[number], string>>;
+
+/**
+ * 화면이 바꾸지 않은 보고기간·작성일은 DB 값을 유지한다(next 를 고쳐 돌려줌).
+ * 옛 화면 값이 그대로 저장되면 자동기록이 '사람이 고친 값'으로 보고 그 칸의 자동 갱신을 멈춘다.
+ * base: 화면이 문서를 불러올 때의 값. 화면 값이 base 와 다르면 사용자가 고친 것이므로 그대로 둔다.
+ */
+export function keepUnchangedWeekFields(prev: Record<string, string>, next: Record<string, string>, base: WeekAutoFields): Record<string, string> {
+  const result = { ...next };
+  for (const key of WEEK_AUTO_FIELDS) {
+    if (base[key] !== undefined && next[key] === base[key] && typeof prev[key] === 'string' && prev[key] !== base[key]) result[key] = prev[key];
+  }
+  return result;
+}
+
 /**
  * 표에 그릴 때만 쓰는 날짜 정리 — 바로 위 줄과 날짜가 같으면 비워 같은 날짜를 첫 줄에만 보인다(12-01 대장).
  * 저장 데이터는 그대로 둔다(편집 화면은 줄마다 날짜를 보이고, 줄을 지워도 날짜가 사라지지 않게).

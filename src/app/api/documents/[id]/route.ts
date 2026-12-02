@@ -13,7 +13,7 @@ import { loadDocumentDetail } from '@/lib/documents/document-detail-ops';
 import { composeInputsContent, inputValuesRecord, preserveServerOwnedInputs, readDocumentInputs, sameInputs, splitInputsContent } from '@/lib/documents/embedded-inputs';
 import { resolveDocumentInputForm } from '@/lib/documents/resolve-input-form';
 import { validateDocumentInputs } from '@/lib/documents/input-validation';
-import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
+import { keepUnchangedWeekFields, parseWorkRows } from '@/lib/documents/weekly-work-rows';
 import { reconcileSavedRows } from '@/lib/autolog/rows';
 
 export async function GET(
@@ -119,7 +119,7 @@ export async function PATCH(
       if (split.inputValues) {
         const prev = readDocumentInputs(current);
         // 양식명은 서버 소유 — 주석으로 바꾸거나 지우거나 새로 넣어도 현재 값으로 되돌린다(DB 076 트리거와 같은 규칙)
-        const nextInputs = preserveServerOwnedInputs(prev.hasInputs ? prev.inputs : null, split.inputValues);
+        let nextInputs = preserveServerOwnedInputs(prev.hasInputs ? prev.inputs : null, split.inputValues);
         const invalid = inputsViolation(current, prev.hasInputs ? prev.inputs : null, nextInputs);
         if (invalid) return NextResponse.json(invalid, { status: 400 });
         // 편집창을 열어 둔 사이 AI 연결이 넣거나 지우거나 고친 자동 행을 이 저장이 되돌리지 않는다(사람이 고친 행은 화면 값 그대로)
@@ -127,6 +127,10 @@ export async function PATCH(
           const now = parseWorkRows(prev.inputs.work_rows ?? '');
           const sent = parseWorkRows(nextInputs.work_rows);
           if (now.ok && sent.ok) nextInputs.work_rows = JSON.stringify(reconcileSavedRows(now.rows, sent.rows, validated.baseAutoMarks));
+        }
+        // 주간업무: 화면이 바꾸지 않은 보고기간·작성일은 DB 값 유지(옛 화면 값이 자동기록의 자동 갱신을 멈추지 않게)
+        if (validated.baseWeekFields && typeof nextInputs.work_rows === 'string' && prev.hasInputs) {
+          nextInputs = keepUnchangedWeekFields(prev.inputs, nextInputs, validated.baseWeekFields);
         }
         dbUpdates.input_values = nextInputs;
       }

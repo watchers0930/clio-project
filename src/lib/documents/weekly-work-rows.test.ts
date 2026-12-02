@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collapseRepeatedDates, keepUnseenAutoRows, workRowsHaveProgress } from './weekly-work-rows';
+import { collapseRepeatedDates, keepUnchangedWeekFields, keepUnseenAutoRows, workRowsHaveProgress } from './weekly-work-rows';
 import { buildWorkRowsHeadHtml, buildWorkRowsHtml } from '@/lib/renderers/template-render-data';
 
 const row = (date: string, content: string, progress = '', note = '') => ({ date, content, progress, note });
@@ -67,4 +67,21 @@ test('keepUnseenAutoRows: 화면이 못 본 자동 행은 저장이 지우지 �
   // 두 번 저장해도 같은 결과(화면 상태가 응답으로 갱신되지 않아도 중복 없음)
   const once = keepUnseenAutoRows([a, b], [a, human], ['aaaaaaaa']);
   assert.deepEqual(keepUnseenAutoRows(once, [a, human], ['aaaaaaaa']), once);
+});
+
+test('keepUnchangedWeekFields: 화면이 바꾸지 않은 보고기간·작성일은 DB 값을 유지한다', () => {
+  const db = { report_date: '2026-12-02', report_period: '2026-11-30 ~ 2026-12-04', author: '가' };
+  const base = { report_date: '2026-12-01', report_period: '2026-11-30 ~ 2026-12-04' };
+  // 화면은 옛 작성일 그대로 보냄 → DB 값 유지, 다른 칸은 화면 값
+  assert.deepEqual(keepUnchangedWeekFields(db, { report_date: '2026-12-01', report_period: base.report_period, author: '나' }, base),
+    { report_date: '2026-12-02', report_period: base.report_period, author: '나' });
+  // 사용자가 작성일을 직접 고쳤으면 화면 값
+  assert.equal(keepUnchangedWeekFields(db, { report_date: '2026-11-28' }, base).report_date, '2026-11-28');
+  // 사용자가 칸을 비웠으면(고친 것) 비운 값
+  assert.equal(keepUnchangedWeekFields(db, { report_date: '' }, base).report_date, '');
+  // 기준이 없으면(옛 화면) 건드리지 않는다 / DB 에 칸이 없으면 만들지 않는다
+  assert.equal(keepUnchangedWeekFields(db, { report_date: '2026-12-01' }, {}).report_date, '2026-12-01');
+  assert.deepEqual(keepUnchangedWeekFields({}, { report_date: '2026-12-01' }, base), { report_date: '2026-12-01' });
+  // 화면이 칸 자체를 안 보냈으면 그대로(칸을 되살리지 않음)
+  assert.deepEqual(keepUnchangedWeekFields(db, { author: '나' }, base), { author: '나' });
 });

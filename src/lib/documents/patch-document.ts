@@ -1,6 +1,6 @@
 import { csrfFetch } from '@/hooks/csrf-client';
 import { splitInputsContent } from '@/lib/documents/embedded-inputs';
-import { autoRowIds, parseWorkRows } from '@/lib/documents/weekly-work-rows';
+import { autoRowIds, parseWorkRows, WEEK_AUTO_FIELDS, type WeekAutoFields } from '@/lib/documents/weekly-work-rows';
 
 export interface DocumentPatch {
   content?: string;
@@ -19,10 +19,18 @@ export function autoMarksOfContent(baseContent: string | null | undefined): stri
   return parsed.ok ? [...new Set(parsed.rows.flatMap(autoRowIds))].slice(0, 200) : [];
 }
 
+/** 화면이 불러온 내용의 보고기간·작성일 — 서버가 '화면이 바꾸지 않은 칸'을 가려내는 기준 */
+export function weekFieldsOfContent(baseContent: string | null | undefined): WeekAutoFields {
+  const inputs = splitInputsContent(baseContent ?? '').inputValues ?? {};
+  const fields: WeekAutoFields = {};
+  for (const key of WEEK_AUTO_FIELDS) if (typeof inputs[key] === 'string' && inputs[key].length <= 200) fields[key] = inputs[key];
+  return fields;
+}
+
 /** baseContent: 내용을 저장할 때 화면이 마지막으로 서버에서 받은 문서 내용(주간업무 자동 행 유실 방지) */
 export async function patchDocument(id: string, patch: DocumentPatch, fallbackError: string, baseContent?: string | null): Promise<Record<string, unknown>> {
   const body = patch.content !== undefined && baseContent !== undefined
-    ? { ...patch, baseAutoMarks: autoMarksOfContent(baseContent) } : patch;
+    ? { ...patch, baseAutoMarks: autoMarksOfContent(baseContent), baseWeekFields: weekFieldsOfContent(baseContent) } : patch;
   const res = await csrfFetch(`/api/documents/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
