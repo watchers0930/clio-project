@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collapseRepeatedDates, workRowsHaveProgress } from './weekly-work-rows';
+import { collapseRepeatedDates, keepUnseenAutoRows, workRowsHaveProgress } from './weekly-work-rows';
 import { buildWorkRowsHeadHtml, buildWorkRowsHtml } from '@/lib/renderers/template-render-data';
 
 const row = (date: string, content: string, progress = '', note = '') => ({ date, content, progress, note });
@@ -40,4 +40,31 @@ test('빈 표·손상 데이터는 3칸 빈 줄 하나 — 머리와 칸 수가 
 test('요일 유무·공백만 다른 같은 날은 이어지면 첫 줄에만 — 사람 줄 12/01 (화) 아래 자동 줄 12/01(12-01 대장)', () => {
   const rows = [row('12/01 (화)', 'a'), row('12/01', 'b'), row('12/01(화)', 'c'), row('12/02', 'd'), row('12/02 (수)', 'e')];
   assert.deepEqual(collapseRepeatedDates(rows).map(r => r.date), ['12/01 (화)', '', '', '12/02', '']);
+});
+
+test('keepUnseenAutoRows: 화면이 못 본 자동 행은 저장이 지우지 않는다', () => {
+  const row = (content: string, auto?: string) => ({ date: '12/01', content, progress: '', note: '', ...(auto ? { auto } : {}) });
+  const a = row('A', 'aaaaaaaa.0001'), b = row('B', 'bbbbbbbb.0002'), c = row('C', 'cccccccc.0003');
+  const human = row('사람이 쓴 줄');
+  // 화면은 A 만 본 채로 사람 줄을 덧붙여 저장 — 그 사이 B·C 가 들어옴
+  const kept = keepUnseenAutoRows([a, b, c], [a, human], ['aaaaaaaa']);
+  assert.deepEqual(kept.map((r) => r.content), ['A', 'B', 'C', '사람이 쓴 줄']);
+  // 본 뒤에 지운 자동 행은 사용자의 삭제 — 되살리지 않는다
+  assert.deepEqual(keepUnseenAutoRows([a, b], [a], ['aaaaaaaa', 'bbbbbbbb']).map((r) => r.content), ['A']);
+  // 사람이 고친 자동 행(표식 유지)은 보낸 값 그대로, 중복으로 넣지 않는다
+  const edited = { ...b, content: 'B 수정' };
+  assert.deepEqual(keepUnseenAutoRows([a, b], [a, edited], ['aaaaaaaa', 'bbbbbbbb']).map((r) => r.content), ['A', 'B 수정']);
+  // 화면이 아무 자동 행도 못 봤고 맨 앞 자동 행이 빠졌으면 맨 앞으로
+  assert.deepEqual(keepUnseenAutoRows([a, b], [human], []).map((r) => r.content), ['A', 'B', '사람이 쓴 줄']);
+  // 사람 줄·표식 없는 행은 병합 대상이 아니다(사람 삭제는 항상 반영)
+  assert.deepEqual(keepUnseenAutoRows([human, a], [a], ['aaaaaaaa']).map((r) => r.content), ['A']);
+  // 옛 방식(비고 표식) 행을 화면이 보내면 같은 항목의 새 형식 행을 또 넣지 않는다
+  const legacyB = { date: '12/01', content: 'B', progress: '', note: '[자동#bbbbbbbb.0002]' };
+  assert.equal(keepUnseenAutoRows([a, b], [a, legacyB], ['aaaaaaaa']).length, 2);
+  // 표식이 섞인 행은 사람 행 — 되살리지 않는다
+  const mixed = { ...b, note: '[자동#cccccccc.0003]' };
+  assert.deepEqual(keepUnseenAutoRows([a, mixed], [a], ['aaaaaaaa']).map((r) => r.content), ['A']);
+  // 두 번 저장해도 같은 결과(화면 상태가 응답으로 갱신되지 않아도 중복 없음)
+  const once = keepUnseenAutoRows([a, b], [a, human], ['aaaaaaaa']);
+  assert.deepEqual(keepUnseenAutoRows(once, [a, human], ['aaaaaaaa']), once);
 });

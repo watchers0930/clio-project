@@ -38,6 +38,42 @@ export function parseWorkRows(value: string): { ok: true; rows: WorkRow[] } | { 
   return { ok: true, rows };
 }
 
+/** 옛 방식 표식 — 비고 칸의 [자동#id8.hash4](v7.110.3 전). 자동기록 반영 때 숨은 칸으로 옮겨진다 */
+export const NOTE_AUTO_MARK = /\[자동#([0-9a-f]{8})\.([0-9a-f]{4})\]/g;
+
+/** 이 행에 붙은 항목 표식(id 앞 8자) 전부 — 숨은 칸 + 옛 비고 표식(자동기록 rows.ts 의 marks 와 같은 기준) */
+export const autoRowIds = (row: WorkRow): string[] => [
+  ...(row.auto && AUTO_MARK.test(row.auto) ? [row.auto.slice(0, 8)] : []),
+  ...[...row.note.matchAll(NOTE_AUTO_MARK)].map((m) => m[1]),
+];
+
+export const BASE_AUTO_MARK = /^[0-9a-f]{8}$/;
+
+/**
+ * 화면 저장이 '그 사이 추가된 자동 행'을 덮어쓰지 않게 한다(편집창을 열어 둔 동안 AI 연결이 넣은 행 유실 방지).
+ * - current: 지금 DB 행 / submitted: 화면이 보낸 행 / seen: 화면이 문서를 불러올 때 본 자동 행 표식
+ * - 화면이 본 적 없고(seen 에 없음) 보낸 행에도 없는 자동 행만 되살린다. 본 뒤에 지운 행은 사용자의 삭제이므로 그대로 둔다.
+ * - 자리는 DB 에서 바로 앞에 있던 자동 행 뒤(없으면 맨 앞) — 날짜순 자동 행 묶음이 흩어지지 않게.
+ */
+export function keepUnseenAutoRows(current: WorkRow[], submitted: WorkRow[], seen: readonly string[]): WorkRow[] {
+  const seenSet = new Set(seen);
+  const result = submitted.map((r) => ({ ...r }));
+  const indexOf = (id: string) => result.findIndex((r) => autoRowIds(r).includes(id));
+  let anchor = -1;
+  for (const row of current) {
+    // 자동 행 = 표식이 정확히 하나인 행(자동기록과 같은 기준) — 표식이 섞인 행은 사람 행
+    const ids = autoRowIds(row);
+    if (ids.length !== 1) continue;
+    const id = ids[0];
+    const at = indexOf(id);
+    if (at >= 0) { anchor = at; continue; }
+    if (seenSet.has(id)) continue;
+    result.splice(anchor + 1, 0, { ...row });
+    anchor += 1;
+  }
+  return result;
+}
+
 /**
  * 표에 그릴 때만 쓰는 날짜 정리 — 바로 위 줄과 날짜가 같으면 비워 같은 날짜를 첫 줄에만 보인다(12-01 대장).
  * 저장 데이터는 그대로 둔다(편집 화면은 줄마다 날짜를 보이고, 줄을 지워도 날짜가 사라지지 않게).

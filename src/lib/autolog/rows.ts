@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { AutologItem, SyncStatus } from '@/types/autolog';
-import { AUTO_MARK, type WorkRow } from '@/lib/documents/weekly-work-rows';
+import { AUTO_MARK, NOTE_AUTO_MARK as marker, type WorkRow } from '@/lib/documents/weekly-work-rows';
 import { dateLabel, legacyDateLabel } from './week';
-const marker = /\[자동#([0-9a-f]{8})\.([0-9a-f]{4})\]/g;
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 export const rowHash = (r: Pick<WorkRow, 'content' | 'progress'>) => hash(`${r.content.normalize('NFC')}\0${r.progress.normalize('NFC')}`).slice(0, 4);
 // 문서 줄에는 제목(결과 요약)만 — 부가 설명(content)은 넣지 않는다. 제목 60자 = 내용 칸 최대 2줄(12-01 대장)

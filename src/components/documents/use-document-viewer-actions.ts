@@ -41,6 +41,13 @@ export function useDocumentViewerActions({
   // 편집 세션 식별자: 같은 문서를 닫았다 다시 열거나(재열기) 다른 문서로 갔다 돌아온 경우에도
   // 이전 저장 응답이 새 편집 세션의 값을 덮지 않도록 열 때마다 증가시킨다.
   const editSessionRef = useRef(0);
+  // 편집값(editContent)이 출발한 서버 내용 — 저장 때 '화면이 본 자동 행' 기준으로 보낸다(주간업무 자동 행 유실 방지).
+  // viewDoc.content 는 저장 응답으로 앞서 갈 수 있어(입력 중 저장) 따로 둔다: 편집값이 응답으로 교체될 때만 따라간다.
+  const baseContentRef = useRef<string | null>(null);
+  const editContentRef = useRef('');
+  useEffect(() => {
+    editContentRef.current = editContent;
+  }, [editContent]);
   const [qualityCheckDocId, setQualityCheckDocId] = useState<string | null>(null);
   const [showViewerComments, setShowViewerComments] = useState(false);
   const triggerBrowserDownload = (blob: Blob, fileName: string) => {
@@ -60,6 +67,7 @@ export function useDocumentViewerActions({
   const openDocModal = useCallback((doc: Document) => {
     editSessionRef.current += 1;
     setViewDoc(doc);
+    baseContentRef.current = doc.content ?? '';
     setEditContent(doc.content ?? '');
     setEditTitle(doc.title);
     setShowViewerComments(false);
@@ -70,9 +78,14 @@ export function useDocumentViewerActions({
 
     setSaving(true);
     try {
-      await patchDocument(viewDoc.id, { content: editContent, title: editTitle }, '저장에 실패했습니다.');
+      const saved = await patchDocument(viewDoc.id, { content: editContent, title: editTitle }, '저장에 실패했습니다.', baseContentRef.current);
+      // 서버가 보존한 자동 행이 있을 수 있어 응답 내용을 기준으로 삼는다(화면·목록이 DB 와 어긋나지 않게)
+      const savedContent = typeof saved.content === 'string' ? saved.content : editContent;
+      const untouched = editContentRef.current === editContent;
+      baseContentRef.current = untouched ? savedContent : editContent;
+      if (untouched) setEditContent(savedContent);
 
-      const updated = { ...viewDoc, content: editContent, title: editTitle };
+      const updated = { ...viewDoc, content: savedContent, title: editTitle };
       setViewDoc(updated);
       setDocs((prev) => prev.map((doc) => (doc.id === viewDoc.id ? updated : doc)));
     } catch (e) {
@@ -96,7 +109,7 @@ export function useDocumentViewerActions({
 
     setSaving(true);
     try {
-      const saved = await patchDocument(targetId, { content: snapshotContent }, '저장에 실패했습니다.');
+      const saved = await patchDocument(targetId, { content: snapshotContent }, '저장에 실패했습니다.', baseContentRef.current);
       const savedContent = typeof saved.content === 'string' ? saved.content : snapshotContent;
 
       // 목록은 항상 최신화(어느 문서를 보든 데이터 정합 유지)
@@ -106,6 +119,7 @@ export function useDocumentViewerActions({
         // 저장 기준값(viewDoc.content)은 항상 savedContent로 동기화(isEdited 판정의 기준).
         setViewDoc((prev) => (prev && prev.id === targetId ? { ...prev, content: savedContent } : prev));
         // 편집값은 저장 요청 이후 추가 입력이 없을 때만 교체한다(응답이 신규 편집을 되돌리지 않도록).
+        if (editContentRef.current === snapshotContent) baseContentRef.current = savedContent;
         setEditContent((prev) => (prev === snapshotContent ? savedContent : prev));
       }
       toast.success('입력값을 저장했습니다. 레이아웃 보기에 반영됩니다.');
@@ -131,13 +145,20 @@ export function useDocumentViewerActions({
         if (editContent !== viewDoc.content) body.content = editContent;
         if (editTitle !== viewDoc.title) body.title = editTitle;
 
-        await patchDocument(viewDoc.id, body, '상태 변경에 실패했습니다.');
+        const saved = await patchDocument(viewDoc.id, body, '상태 변경에 실패했습니다.', baseContentRef.current);
+        // 내용을 함께 저장했으면 서버가 보존한 자동 행까지 담긴 응답 내용을 쓴다
+        const savedContent = body.content !== undefined && typeof saved.content === 'string' ? saved.content : editContent;
+        if (body.content !== undefined) {
+          const untouched = editContentRef.current === editContent;
+          baseContentRef.current = untouched ? savedContent : editContent;
+          if (untouched) setEditContent(savedContent);
+        }
 
         const updated = {
           ...viewDoc,
           ...body,
           status: '완료' as const,
-          content: editContent,
+          content: savedContent,
           title: editTitle,
         };
         setViewDoc(updated);
