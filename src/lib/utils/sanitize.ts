@@ -7,6 +7,16 @@ export function sanitizeFileName(name: string): string {
     .slice(0, 255);
 }
 
+/** HTML 본문·속성에 넣을 문자열 이스케이프 (& < > " ') */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /** 허용 MIME 타입 */
 export const ALLOWED_MIMES = new Set([
   'application/pdf',

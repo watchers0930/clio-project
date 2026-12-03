@@ -8,6 +8,7 @@ import type { useToast } from '@/components/ui/toast';
 import { pickDownloadFormat } from '@/components/documents/use-download-formats';
 import { downloadErrorText, downloadRejectedError } from '@/lib/documents/download-error';
 import { downloadDocumentFile } from '@/lib/documents/download-document';
+import { openPendingWindow, presentDownloadResponse, saveBlobAsFile } from '@/lib/documents/present-download';
 
 interface ConfirmApi {
   openConfirm: (title: string, description: string | undefined, onConfirm: () => void) => void;
@@ -50,19 +51,6 @@ export function useDocumentViewerActions({
   }, [editContent]);
   const [qualityCheckDocId, setQualityCheckDocId] = useState<string | null>(null);
   const [showViewerComments, setShowViewerComments] = useState(false);
-  const triggerBrowserDownload = (blob: Blob, fileName: string) => {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = fileName;
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    window.setTimeout(() => {
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    }, 1000);
-  };
 
   const openDocModal = useCallback((doc: Document) => {
     editSessionRef.current += 1;
@@ -198,31 +186,14 @@ export function useDocumentViewerActions({
     try {
       const effectiveDownloadFormat = pickDownloadFormat(doc, format);
       if (effectiveDownloadFormat === 'pdf') {
-        // 팝업은 클릭 제스처 내에서 먼저 열어야 차단되지 않는다 (await 전에 open).
-        const printWindow = window.open('', '_blank');
-        if (!printWindow) { toast.error('팝업이 차단되었습니다. 팝업을 허용해 주세요.'); return; }
-        printWindow.document.write('<!doctype html><meta charset="utf-8"><title>문서 여는 중…</title><body style="font-family:sans-serif;padding:24px;color:#555">문서를 불러오는 중입니다…</body>');
+        // 새 창은 클릭 제스처 안에서 await 전에 연다. 막히면(데스크탑 앱·팝업 차단) 파일 저장으로 대신한다.
+        const printWindow = openPendingWindow();
         try {
           const res = await fetch(`/api/documents/${doc.id}/download?font=${encodeURIComponent(selectedFont)}&format=pdf`);
           if (!res.ok) throw await downloadRejectedError(res);
-          const contentType = res.headers.get('Content-Type') ?? '';
-          if (contentType.includes('application/pdf')) {
-            // 서버가 실제 PDF 바이너리를 반환(v7.68.0~): blob URL로 열어 브라우저 PDF 뷰어로 표시(보기·인쇄·저장 가능)
-            const blobUrl = URL.createObjectURL(await res.blob());
-            printWindow.location.href = blobUrl;
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-          } else {
-            // 양식 HTML(휴가원·재직증명서 등)은 기존처럼 인쇄 창으로 렌더
-            const htmlContent = await res.text();
-            printWindow.document.open();
-            printWindow.document.write(htmlContent);
-            printWindow.document.close();
-            printWindow.onload = () => {
-              setTimeout(() => printWindow.print(), 300);
-            };
-          }
+          await presentDownloadResponse(res, printWindow, `${doc.title}.pdf`);
         } catch (e) {
-          printWindow.close();
+          printWindow?.close();
           throw e;
         }
         return;
@@ -232,7 +203,7 @@ export function useDocumentViewerActions({
       if (!res.ok) throw await downloadRejectedError(res);
 
       const blob = await res.blob();
-      triggerBrowserDownload(blob, `${doc.title}.${effectiveDownloadFormat}`);
+      saveBlobAsFile(blob, `${doc.title}.${effectiveDownloadFormat}`);
     } catch (e) {
       toast.error(downloadErrorText(e));
     }
@@ -278,7 +249,7 @@ export function useDocumentViewerActions({
         ? decodeURIComponent(utf8Match[1])
         : (basicMatch?.[1] ?? (lang === 'ko' ? 'AI_컨텍스트_국문.txt' : 'AI_Context_EN.txt'));
 
-      triggerBrowserDownload(blob, fileName);
+      saveBlobAsFile(blob, fileName);
     } catch {
       toast.error(lang === 'ko' ? '다운로드 실패' : 'Download failed');
     }

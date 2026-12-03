@@ -21,6 +21,8 @@ import { SubmitApprovalButton } from '@/components/approvals/submit-approval-but
 import { ApprovalActionBar } from '@/components/approvals/approval-action-bar';
 import { composeInputsContent } from '@/lib/documents/embedded-inputs';
 import { downloadDocumentFile } from '@/lib/documents/download-document';
+import { printHtmlInFrame } from '@/lib/documents/present-download';
+import { escapeHtml } from '@/lib/utils/sanitize';
 
 export default function DocumentViewerPage() {
   const params = useParams();
@@ -106,10 +108,9 @@ export default function DocumentViewerPage() {
       iframeRef.current?.contentWindow?.print();
     } else {
       const content = contentRef.current?.innerHTML ?? '';
-      const win = window.open('', '_blank');
-      if (!win) return;
-      win.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
-        <title>${doc.title}</title>
+      const title = escapeHtml(doc.title);
+      const html = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
+        <title>${title}</title>
         <style>
           body { font-family: '맑은 고딕', sans-serif; max-width: 800px; margin: 40px auto; padding: 0 40px; font-size: 13px; line-height: 1.8; color: #1d1d1f; }
           h1 { font-size: 20px; font-weight: 700; margin: 24px 0 8px; }
@@ -119,7 +120,11 @@ export default function DocumentViewerPage() {
           hr { border: none; border-top: 1px solid #e5e5e7; margin: 16px 0; }
           @media print { body { margin: 0; } }
         </style>
-      </head><body><h1>${doc.title}</h1>${content}</body></html>`);
+      </head><body><h1>${title}</h1>${content}</body></html>`;
+      // 새 창이 막히면(데스크탑 앱·팝업 차단) 화면 밖 iframe 에서 인쇄
+      const win = window.open('', '_blank');
+      if (!win) { printHtmlInFrame(html); return; }
+      win.document.write(html);
       win.document.close();
       win.focus();
       win.print();
