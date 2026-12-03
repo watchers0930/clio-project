@@ -9,12 +9,13 @@ export function usePasswordChange() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (currentPassword: string, newPassword: string): Promise<boolean> => {
-    if (submitting) return false;
+  // 성공 시 폐기된 AI 연결 토큰 수(0 이상), 실패 시 null
+  const submit = async (currentPassword: string, newPassword: string): Promise<number | null> => {
+    if (submitting) return null;
     setSubmitting(true);
     setError(null);
     try {
-      await requestJsonOk(
+      const body = await requestJsonOk<{ data?: { revokedTokens?: number } }>(
         () => csrfFetch('/api/auth/password', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -22,10 +23,10 @@ export function usePasswordChange() {
         }),
         '비밀번호를 변경하지 못했습니다.',
       );
-      return true;
+      return body?.data?.revokedTokens ?? 0;
     } catch (e) {
       setError(e instanceof Error ? e.message : '비밀번호를 변경하지 못했습니다.');
-      return false;
+      return null;
     } finally {
       setSubmitting(false);
     }

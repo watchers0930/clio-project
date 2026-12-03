@@ -11,6 +11,7 @@ import { isLockedDocumentError } from '@/lib/documents/locked-references';
 import { countUserRetainedRecords, deactivationBlocker, syncAuthBanOrRevert } from '@/lib/users/user-activation';
 import { requireAdmin } from '@/lib/http/admin-guard';
 import { withMutation } from '@/lib/http/mutation-guard';
+import { revokeUserTokens } from '@/lib/tokens/personal-tokens';
 
 /**
  * GET /api/users — 사용자 목록
@@ -249,6 +250,10 @@ export async function PUT(request: NextRequest) {
       if (authErr) {
         console.error('[users/PUT] auth update:', authErr.message);
         // Auth 실패해도 users 업데이트는 이미 반영됨 — 경고만
+      } else if (password) {
+        // 관리자 재설정도 본인 변경과 같이 AI 연결 토큰 폐기 — 실패해도 재설정 결과는 유지
+        try { await revokeUserTokens(adminClient, id, 'password_changed', authUserId); }
+        catch (e) { console.error('[users/PUT] token revoke:', e instanceof Error ? e.message : 'unknown'); }
       }
     }
 

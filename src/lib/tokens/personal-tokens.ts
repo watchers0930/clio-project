@@ -70,9 +70,20 @@ export async function revokeToken(userId: string, id: string) {
   return { id, revoked: true };
 }
 
-/** 비활성화 때 그 사람의 토큰 전부 폐기 — 호출부(user-activation)가 실패를 삼킨다(설계 §21 R2). */
-export async function revokeUserTokens(client: SupabaseClient, userId: string) {
-  const { error } = await client.from('personal_access_tokens').update({ revoked_at: new Date().toISOString() }).eq('user_id', userId).is('revoked_at', null);
+/**
+ * 그 사람의 활성 토큰 전부 폐기 — 비활성화·비밀번호 변경(본인·관리자 재설정) 때. 폐기한 개수를 돌려준다.
+ * 호출부가 실패를 삼킨다(설계 §21 R2 — 폐기 실패가 비활성화·비밀번호 변경 자체를 실패로 만들지 않게).
+ */
+export async function revokeUserTokens(
+  client: SupabaseClient, userId: string,
+  reason: 'deactivated' | 'password_changed' = 'deactivated', actorId: string = userId,
+) {
+  // 만료된 토큰은 이미 쓸 수 없으므로 대상에서 뺀다 — 개수가 목록·발급 한도와 같은 기준(expires_at > now)이 되게
+  const now = new Date().toISOString();
+  const { data, error } = await client.from('personal_access_tokens').update({ revoked_at: now }).eq('user_id', userId).is('revoked_at', null).gt('expires_at', now).select('id');
   tokenDbCheck(error);
-  await recordAuditEvent(client, { userId, action: 'pat.revoke', targetType: 'user', targetId: userId, details: { reason: 'deactivated' } });
+  const count = data?.length ?? 0;
+  // userId = 토큰 주인, actor = 실제로 한 사람(관리자 재설정이면 관리자)
+  await recordAuditEvent(client, { userId, action: 'pat.revoke', targetType: 'user', targetId: userId, details: { reason, count, actor: actorId } });
+  return count;
 }

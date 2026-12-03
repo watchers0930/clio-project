@@ -33,8 +33,12 @@ export function PasswordChangeDialog({ open, onClose }: Props) {
     e.preventDefault();
     if (next.length < PASSWORD_MIN) return setError(`새 비밀번호는 ${PASSWORD_MIN}자 이상이어야 합니다.`);
     if (next !== confirm) return setError('새 비밀번호 확인이 일치하지 않습니다.');
-    if (await submit(current, next)) {
-      toast.success('비밀번호가 변경되었습니다. 다른 기기에서는 다시 로그인해야 합니다.');
+    // 0(폐기한 토큰 없음)도 성공이므로 null 과만 비교
+    const revokedTokens = await submit(current, next);
+    if (revokedTokens !== null) {
+      toast.success(revokedTokens > 0
+        ? `비밀번호가 변경되었습니다. 다른 기기에서는 다시 로그인해야 하고, AI 연결 토큰 ${revokedTokens}개는 해제되어 다시 발급해야 합니다.`
+        : '비밀번호가 변경되었습니다. 다른 기기에서는 다시 로그인해야 합니다.');
       setCurrent('');
       setNext('');
       setConfirm('');

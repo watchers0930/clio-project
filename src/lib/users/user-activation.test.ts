@@ -25,7 +25,7 @@ test('tokens revoke only after successful deactivation; activation and rollback 
   for (const [active, banFails, expectedTokens] of [[false, false, true], [true, false, false], [false, true, false], [true, true, false]]) {
     const tables: string[] = [];
     const q = {
-      update() { return q; }, eq() { return q; }, is() { return q; }, insert() { return q; },
+      update() { return q; }, eq() { return q; }, is() { return q; }, insert() { return q; }, select() { return q; }, gt() { return q; },
       then(resolve: (r: unknown) => unknown) { return Promise.resolve(resolve({ error: null })); },
     };
     const admin = { auth: { admin: { updateUserById: async () => ({ error: banFails ? { message: 'test', status: 500 } : null }) } },
@@ -38,7 +38,7 @@ test('tokens revoke only after successful deactivation; activation and rollback 
 
 test('토큰 폐기가 실패해도 비활성화 결과는 성공 유지 — 폐기 예외가 사용자 수정 API 를 500 으로 만들지 않게(설계 §21 R2)', async () => {
   const q = {
-    update() { return q; }, eq() { return q; }, is() { return q; }, insert() { return q; },
+    update() { return q; }, eq() { return q; }, is() { return q; }, insert() { return q; }, select() { return q; }, gt() { return q; },
     then(resolve: (r: unknown) => unknown) { return Promise.resolve(resolve({ error: { code: 'XX000', message: 'db down' } })); },
   };
   const admin = { auth: { admin: { updateUserById: async () => ({ error: null }) } }, from() { return q; } } as unknown as SupabaseClient;
