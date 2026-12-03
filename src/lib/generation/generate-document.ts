@@ -37,6 +37,8 @@ import { isProposalTemplateName } from '@/lib/templates/proposal';
 import { signatureBufferToDataUrl } from '@/lib/utils/signature-data-url';
 import { isPdfOnlyTemplateName } from '@/lib/templates/output-format-rules';
 import { isCompanyIssuedTemplateName, loadCompanySeal, pickSignatureSlotImage } from '@/lib/settings/company-seal';
+import { serverQuoteInputs } from '@/lib/documents/quote-number';
+import { kstDateStr } from '@/lib/utils/date-kst';
 
 
 
@@ -143,6 +145,9 @@ export async function generateDocument(request: NextRequest) {
     }
 
     const { todayStr, timeStr, reportNo, enrichedInstructions } = buildInstructionMeta(userName, userDept, instructions);
+    // 견적번호 자동채번 — 형식 거부를 모두 지난 뒤에 받아 거부된 요청이 번호를 쓰지 않게(빈칸일 때만)
+    const quoteOverrides = await serverQuoteInputs(templateName, documentInputs, Number(kstDateStr().slice(0, 4)));
+    const storedInputs = { ...leaveInputs, ...quoteOverrides };
 
     // ── 계약서 직접 치환 경로 (AI 미사용) ──
     const persistContext: PersistContext = { supabase, authUserId, templateId, templateName, sourceFileIds, versionFields, originDocumentId, originContext, format };
@@ -154,6 +159,7 @@ export async function generateDocument(request: NextRequest) {
     const resolvedDocumentInputs = {
       ...(typeof documentInputs === 'object' && documentInputs ? documentInputs : {}),
       ...leaveOverrides,
+      ...quoteOverrides,
       author: userName,
       author_department: userDept,
       author_position: userPosition,
@@ -204,7 +210,7 @@ export async function generateDocument(request: NextRequest) {
     generationResult.title = title;
 
 
-    const outputContext: OutputContext = { ...persistContext, instructions, title, dateStr, leaveInputs };
+    const outputContext: OutputContext = { ...persistContext, instructions, title, dateStr, leaveInputs: storedInputs };
     const runtimeMeta = { userName, userPosition, userDept, todayStr, templateName };
     // 양식 채우기(DOCX→HWPX) → DOCX 템플릿 순으로 해당 경로가 있으면 그 응답을 반환 (await 로 예외를 아래 catch 로 전달)
     const formResponse = await respondDocxFormData(outputContext, generationResult, theme, runtimeMeta, resolvedDocumentInputs)
@@ -213,7 +219,7 @@ export async function generateDocument(request: NextRequest) {
     if (formResponse) return formResponse;
 
     // 마크다운 기반 포맷(DOCX새로생성/HWPX/PDF)은 기존처럼 documents 테이블에도 저장
-    if (generationResult.markdown) return saveMarkdown({supabase, authUserId, generationResult, theme, isProposalTemplate, templateName, resolvedDocumentInputs, title, templateId, sourceFileIds, instructions, versionFields, originDocumentId, originContext, format, leaveInputs, dateStr});
+    if (generationResult.markdown) return saveMarkdown({supabase, authUserId, generationResult, theme, isProposalTemplate, templateName, resolvedDocumentInputs, title, templateId, sourceFileIds, instructions, versionFields, originDocumentId, originContext, format, leaveInputs: storedInputs, dateStr});
 
     return await respondStructured(outputContext, generationResult, theme);
   } catch (err) {

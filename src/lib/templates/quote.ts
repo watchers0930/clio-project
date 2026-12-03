@@ -5,13 +5,15 @@ import { computeQuote, normalizeVatMode, parseQuoteItems, VAT_MODES } from '@/li
 export const QUOTE_TEMPLATE_NAME = '견적서';
 export const QUOTE_TEMPLATE_DESCRIPTION = '공급자·품목·부가세 자동 계산 견적서 (회사 직인)';
 
-/** 회사 기본값 — 재직증명서·근로계약서 기본값과 같은 값(그 양식들은 각자 상수를 둔다) */
+/** 회사 기본값 — 재직증명서·근로계약서 기본값과 같은 값(그 양식들은 각자 상수를 둔다). 업태·종목 = 사업자등록증 주업종(2026-04-14 발급) */
 const COMPANY = {
   name: '주식회사 비엠아이씨앤에스',
   representative: '김동의',
   registrationNo: '263-87-03481',
   address: '서울시 금천구 디지털로10길 78. 813호',
   phone: '010-8490-9271',
+  businessType: '정보통신업',
+  businessItem: '시스템 소프트웨어 개발 및 공급업',
 } as const;
 
 const GROUP_DOC = '견적 정보';
@@ -25,7 +27,7 @@ const GROUP_TERMS = '조건';
 export const QUOTE_FIELDS: TemplateFieldDefinition[] = [
   { key: 'report_title', label: '문서 제목', type: 'text', required: true, defaultValue: '견적서', group: GROUP_DOC },
   { key: 'project_name', label: '건명', type: 'text', required: true, placeholder: '예: 사무용 PC 교체 및 설치', group: GROUP_DOC },
-  { key: 'quote_no', label: '견적번호(선택)', type: 'text', placeholder: '예: Q-2026-001', group: GROUP_DOC },
+  { key: 'quote_no', label: '견적번호', type: 'text', placeholder: '비워 두면 생성할 때 자동으로 붙습니다', group: GROUP_DOC },
   { key: 'quote_date', label: '견적일자', type: 'date', required: true, defaultValue: '{{report_date}}', group: GROUP_DOC },
   { key: 'valid_period', label: '유효기간', type: 'text', defaultValue: '견적일로부터 30일', group: GROUP_DOC },
   { key: 'recipient_name', label: '수신처(상호 또는 성명)', type: 'text', required: true, placeholder: '예: 주식회사 OOO', group: GROUP_TO },
@@ -37,8 +39,8 @@ export const QUOTE_FIELDS: TemplateFieldDefinition[] = [
   { key: 'representative_name', label: '대표자', type: 'text', defaultValue: COMPANY.representative, group: GROUP_SUPPLIER },
   { key: 'company_phone', label: '연락처', type: 'text', format: 'phone', defaultValue: COMPANY.phone, group: GROUP_SUPPLIER },
   { key: 'company_address', label: '주소', type: 'textarea', defaultValue: COMPANY.address, group: GROUP_SUPPLIER },
-  { key: 'business_type', label: '업태', type: 'text', group: GROUP_SUPPLIER },
-  { key: 'business_item', label: '종목', type: 'text', group: GROUP_SUPPLIER },
+  { key: 'business_type', label: '업태', type: 'text', defaultValue: COMPANY.businessType, group: GROUP_SUPPLIER },
+  { key: 'business_item', label: '종목', type: 'text', defaultValue: COMPANY.businessItem, group: GROUP_SUPPLIER },
   { key: 'company_email', label: '이메일(선택)', type: 'text', group: GROUP_SUPPLIER },
   { key: 'vat_mode', label: '부가세', type: 'select', required: true, options: [...VAT_MODES], defaultValue: '별도', group: GROUP_ITEMS },
   { key: 'quote_items', label: '품목', type: 'textarea', group: GROUP_ITEMS },
