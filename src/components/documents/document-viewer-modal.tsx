@@ -9,6 +9,8 @@ import { stripEmbeddedInputs, getEmbeddedInputsPrefix } from '@/lib/documents/em
 import { resolveDocumentTemplate } from '@/lib/templates/resolve-document-template';
 import { DocumentInputEditor, getInputEditorAvailability, getInputValidationState } from '@/components/documents/document-input-editor';
 import { DocumentViewerFooter } from '@/components/documents/document-viewer-footer';
+import { DocumentPresenceBanner } from '@/components/documents/document-presence-banner';
+import { useDocumentPresence } from '@/hooks/use-document-presence';
 import { ViewModeToggle, type DocumentViewMode } from '@/components/documents/view-mode-toggle';
 
 const EMBEDDED_INPUTS_RE = /^<!--(?:PROPOSAL_INPUTS|DOCUMENT_INPUTS):/;
@@ -94,6 +96,8 @@ export function DocumentViewerModal({
   // 문서를 열거나 다른 문서로 전환하면 항상 레이아웃 보기로 시작한다(stale 'inputs' 모드 방지).
   // React 권장 "렌더 중 상태 조정" 패턴(effect 내 동기 setState 회피).
   const docId = viewDoc?.id ?? null;
+  // 같은 문서를 다른 곳에서 보는 중인지(083) — 조기 반환 전에 호출(훅 순서 고정)
+  const presenceViewers = useDocumentPresence(docId, isEdited);
   if (docId !== lastDocId) {
     setLastDocId(docId);
     setViewMode('preview');
@@ -195,6 +199,7 @@ export function DocumentViewerModal({
             </button>
           </div>
         </div>
+        <DocumentPresenceBanner viewers={presenceViewers} />
 
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
           <div className="flex-1 flex flex-col min-w-0">

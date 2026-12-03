@@ -23,6 +23,8 @@ import { composeInputsContent } from '@/lib/documents/embedded-inputs';
 import { downloadDocumentFile } from '@/lib/documents/download-document';
 import { printHtmlInFrame } from '@/lib/documents/present-download';
 import { escapeHtml } from '@/lib/utils/sanitize';
+import { DocumentPresenceBanner } from '@/components/documents/document-presence-banner';
+import { useDocumentPresence } from '@/hooks/use-document-presence';
 
 export default function DocumentViewerPage() {
   const params = useParams();
@@ -178,6 +180,9 @@ export default function DocumentViewerPage() {
     router.push(`/documents?${params.toString()}`);
   };
 
+  // 같은 문서를 다른 곳에서 보는 중인지(083) — 이 화면은 내용 편집이 없어 '보는 중'으로만 알린다
+  const presenceViewers = useDocumentPresence(doc ? id : null, false);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
@@ -204,6 +209,8 @@ export default function DocumentViewerPage() {
               : <SubmitApprovalButton documentId={id} status={doc.status} onSubmitted={fetchDoc} />}
           </div>
         )}
+
+        <DocumentPresenceBanner viewers={presenceViewers} framed />
 
         <DocumentViewerHeader
           doc={doc}
