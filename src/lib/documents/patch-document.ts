@@ -27,10 +27,17 @@ export function weekFieldsOfContent(baseContent: string | null | undefined): Wee
   return fields;
 }
 
-/** baseContent: 내용을 저장할 때 화면이 마지막으로 서버에서 받은 문서 내용(주간업무 자동 행 유실 방지) */
-export async function patchDocument(id: string, patch: DocumentPatch, fallbackError: string, baseContent?: string | null): Promise<Record<string, unknown>> {
-  const body = patch.content !== undefined && baseContent !== undefined
+/**
+ * baseContent: 내용을 저장할 때 화면이 마지막으로 서버에서 받은 문서 내용(주간업무 자동 행 유실 방지)
+ * baseEditVersion: 그 내용의 수정 번호(082) — 다른 곳에서 먼저 저장했으면 서버가 409 로 거부한다
+ */
+export async function patchDocument(
+  id: string, patch: DocumentPatch, fallbackError: string, baseContent?: string | null, baseEditVersion?: number | null,
+): Promise<Record<string, unknown>> {
+  const withBase = patch.content !== undefined && baseContent !== undefined
     ? { ...patch, baseAutoMarks: autoMarksOfContent(baseContent), baseWeekFields: weekFieldsOfContent(baseContent) } : patch;
+  const body = (patch.content !== undefined || patch.title !== undefined) && typeof baseEditVersion === 'number'
+    ? { ...withBase, baseEditVersion } : withBase;
   const res = await csrfFetch(`/api/documents/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },

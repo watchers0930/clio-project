@@ -3,6 +3,7 @@
 import { csrfFetch } from '@/hooks/csrf-client';
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction, useState } from 'react';
 import { patchDocument, type DocumentPatch } from '@/lib/documents/patch-document';
+import { editVersionOf } from '@/lib/documents/edit-version';
 import type { DocumentItem as Document } from '@/components/documents/page-types';
 import type { useToast } from '@/components/ui/toast';
 import { pickDownloadFormat } from '@/components/documents/use-download-formats';
@@ -45,6 +46,8 @@ export function useDocumentViewerActions({
   // 편집값(editContent)이 출발한 서버 내용 — 저장 때 '화면이 본 자동 행' 기준으로 보낸다(주간업무 자동 행 유실 방지).
   // viewDoc.content 는 저장 응답으로 앞서 갈 수 있어(입력 중 저장) 따로 둔다: 편집값이 응답으로 교체될 때만 따라간다.
   const baseContentRef = useRef<string | null>(null);
+  // 그 내용의 수정 번호(082) — 저장 때 보내 다른 곳의 먼저 저장을 덮어쓰지 않게, 저장 성공 응답으로 갱신
+  const baseEditVersionRef = useRef<number | null>(null);
   const editContentRef = useRef('');
   useEffect(() => {
     editContentRef.current = editContent;
@@ -56,6 +59,7 @@ export function useDocumentViewerActions({
     editSessionRef.current += 1;
     setViewDoc(doc);
     baseContentRef.current = doc.content ?? '';
+    baseEditVersionRef.current = doc.editVersion ?? null;
     setEditContent(doc.content ?? '');
     setEditTitle(doc.title);
     setShowViewerComments(false);
@@ -66,14 +70,15 @@ export function useDocumentViewerActions({
 
     setSaving(true);
     try {
-      const saved = await patchDocument(viewDoc.id, { content: editContent, title: editTitle }, '저장에 실패했습니다.', baseContentRef.current);
+      const saved = await patchDocument(viewDoc.id, { content: editContent, title: editTitle }, '저장에 실패했습니다.', baseContentRef.current, baseEditVersionRef.current);
+      baseEditVersionRef.current = editVersionOf(saved);
       // 서버가 보존한 자동 행이 있을 수 있어 응답 내용을 기준으로 삼는다(화면·목록이 DB 와 어긋나지 않게)
       const savedContent = typeof saved.content === 'string' ? saved.content : editContent;
       const untouched = editContentRef.current === editContent;
       baseContentRef.current = untouched ? savedContent : editContent;
       if (untouched) setEditContent(savedContent);
 
-      const updated = { ...viewDoc, content: savedContent, title: editTitle };
+      const updated = { ...viewDoc, content: savedContent, title: editTitle, editVersion: editVersionOf(saved) };
       setViewDoc(updated);
       setDocs((prev) => prev.map((doc) => (doc.id === viewDoc.id ? updated : doc)));
     } catch (e) {
@@ -97,15 +102,16 @@ export function useDocumentViewerActions({
 
     setSaving(true);
     try {
-      const saved = await patchDocument(targetId, { content: snapshotContent }, '저장에 실패했습니다.', baseContentRef.current);
+      const saved = await patchDocument(targetId, { content: snapshotContent }, '저장에 실패했습니다.', baseContentRef.current, baseEditVersionRef.current);
+      if (currentDocIdRef.current === targetId) baseEditVersionRef.current = editVersionOf(saved);
       const savedContent = typeof saved.content === 'string' ? saved.content : snapshotContent;
 
       // 목록은 항상 최신화(어느 문서를 보든 데이터 정합 유지)
-      setDocs((prev) => prev.map((doc) => (doc.id === targetId ? { ...doc, content: savedContent } : doc)));
+      setDocs((prev) => prev.map((doc) => (doc.id === targetId ? { ...doc, content: savedContent, editVersion: editVersionOf(saved) } : doc)));
       // 같은 문서 + 같은 편집 세션일 때만 뷰어 상태 반영(문서 전환·재열기 시 덮어쓰기 방지).
       if (currentDocIdRef.current === targetId && editSessionRef.current === snapshotSession) {
         // 저장 기준값(viewDoc.content)은 항상 savedContent로 동기화(isEdited 판정의 기준).
-        setViewDoc((prev) => (prev && prev.id === targetId ? { ...prev, content: savedContent } : prev));
+        setViewDoc((prev) => (prev && prev.id === targetId ? { ...prev, content: savedContent, editVersion: editVersionOf(saved) } : prev));
         // 편집값은 저장 요청 이후 추가 입력이 없을 때만 교체한다(응답이 신규 편집을 되돌리지 않도록).
         if (editContentRef.current === snapshotContent) baseContentRef.current = savedContent;
         setEditContent((prev) => (prev === snapshotContent ? savedContent : prev));
@@ -133,7 +139,8 @@ export function useDocumentViewerActions({
         if (editContent !== viewDoc.content) body.content = editContent;
         if (editTitle !== viewDoc.title) body.title = editTitle;
 
-        const saved = await patchDocument(viewDoc.id, body, '상태 변경에 실패했습니다.', baseContentRef.current);
+        const saved = await patchDocument(viewDoc.id, body, '상태 변경에 실패했습니다.', baseContentRef.current, baseEditVersionRef.current);
+        baseEditVersionRef.current = editVersionOf(saved);
         // 내용을 함께 저장했으면 서버가 보존한 자동 행까지 담긴 응답 내용을 쓴다
         const savedContent = body.content !== undefined && typeof saved.content === 'string' ? saved.content : editContent;
         if (body.content !== undefined) {
@@ -148,6 +155,7 @@ export function useDocumentViewerActions({
           status: '완료' as const,
           content: savedContent,
           title: editTitle,
+          editVersion: editVersionOf(saved),
         };
         setViewDoc(updated);
         setDocs((prev) => prev.map((doc) => (doc.id === viewDoc.id ? updated : doc)));

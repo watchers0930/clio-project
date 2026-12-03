@@ -1,4 +1,5 @@
 import { assertAiBudgetAvailable, budgetedFetch, runAiBudget } from '@/lib/http/ai-budget-context';
+import { EDIT_CONFLICT_CODE, editVersionOf } from '@/lib/documents/edit-version';
 import { withMutation } from '@/lib/http/mutation-guard';
 import { loadSelectedComments, parseSelectedCommentIds } from '@/lib/documents/selected-comments';
 import { isWorkflowLockedStatus } from '@/lib/documents/document-status';
@@ -95,7 +96,7 @@ export async function POST(
     // 문서 조회
     const { data: doc } = await admin
       .from('documents')
-      .select('id, title, content, input_values, status, parent_id, version_number, created_by, storage_path, template_id, source_file_ids, instructions, output_format')
+      .select('id, title, content, input_values, status, parent_id, version_number, created_by, storage_path, template_id, source_file_ids, instructions, output_format, edit_version')
       .eq('id', documentId)
       .single();
 
@@ -114,7 +115,7 @@ export async function POST(
 
     // 적용 전 현재 버전 스냅샷 저장
     const snapshotPayload = buildSnapshotInsertPayload(versionedDoc);
-    const { error: snapshotError } = await admin.from('documents').insert(snapshotPayload);
+    const { data: snapshot, error: snapshotError } = await admin.from('documents').insert(snapshotPayload).select('id').single();
     if (snapshotError) throw snapshotError;
     const userNameMap = await loadCommentUserNames(admin, comments);
 
@@ -256,9 +257,17 @@ ${feedbackList}
     const savePayload = split.inputValues
       ? { ...updatePayload, content: split.content, input_values: preserveServerOwnedInputs(current.hasInputs ? current.inputs : null, split.inputValues) }
       : updatePayload;
-    const { error: updateError } = await admin.from('documents').update(savePayload).eq('id', documentId);
+    // 저장 충돌 확인(082) — AI 반영을 기다리는 사이 다른 곳에서 저장했으면 덮어쓰지 않고, 방금 만든 스냅샷은 지운다(고아 방지)
+    const editBase = editVersionOf(doc);
+    const { data: savedRows, error: updateError } = await admin.from('documents')
+      .update({ ...savePayload, edit_version: editBase + 1 }).eq('id', documentId).eq('edit_version', editBase).select('id');
 
     if (updateError) throw updateError;
+    if (!savedRows?.length) {
+      const { error: cleanupError } = await admin.from('documents').delete().eq('id', snapshot.id);
+      if (cleanupError) console.error('[apply-comments] snapshot cleanup', cleanupError.message);
+      return NextResponse.json({ success: false, error: '댓글을 반영하는 사이 다른 곳에서 문서를 저장했습니다. 문서를 다시 열고 반영해 주세요.', code: EDIT_CONFLICT_CODE }, { status: 409 });
+    }
     scheduleDocumentEmbedding(documentId, authUserId); // 본문이 바뀌었으니 검색 벡터 재생성 — 응답 후
 
     const { error: commentUpdateError } = await admin

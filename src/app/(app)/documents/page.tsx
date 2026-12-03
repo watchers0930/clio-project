@@ -102,7 +102,14 @@ export default function DocumentsPage() {
         }}
         onCommentsReflected={() => {
           state.setShowViewerComments(false);
-          state.loadDocs();
+          // 반영으로 내용·수정 번호가 바뀌었다 — 저장 안 한 편집이 없으면 열린 문서를 새 값으로 다시 연다
+          // (편집 중이면 그대로 두고, 저장 때 서버의 충돌 안내로 알린다)
+          const openDoc = state.viewDoc;
+          const keepEdits = state.isEdited;
+          void state.loadDocs().then((list) => {
+            const fresh = openDoc && !keepEdits ? list?.find((doc) => doc.id === openDoc.id) : undefined;
+            if (fresh) state.openDocModal(fresh);
+          });
         }}
       />
 

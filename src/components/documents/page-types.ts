@@ -9,6 +9,8 @@ export interface DocumentItem {
   sourceFileIds?: string[];
   content?: string;
   versionNumber?: number;
+  /** 저장 충돌 확인 기준(082 edit_version) — 불러올 때 본 번호 */
+  editVersion?: number;
   parentId?: string | null;
   originDocumentId?: string | null;
   originContext?: string | null;

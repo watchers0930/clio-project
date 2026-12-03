@@ -1,4 +1,5 @@
 import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
+import { editVersionOf } from '@/lib/documents/edit-version';
 import { deleteDocumentChain } from '@/lib/documents/delete-chain';
 import { uuid } from '@/lib/attendance/date';
 import { documentStatusLabel } from '@/lib/documents/document-status';
@@ -72,6 +73,7 @@ export async function GET(request: NextRequest) {
 
     type DocumentListRow = DbDocument & {
       version_number?: number | null;
+      edit_version?: number | null;
       parent_id?: string | null;
       origin_document_id?: string | null;
       origin_context?: string | null;
@@ -124,6 +126,8 @@ export async function GET(request: NextRequest) {
         // 문서함 편집 화면은 '입력값 주석 + 본문'으로 다룬다 — 칸 값을 주석으로 합쳐 내려준다(저장 시 PATCH 가 다시 나눔)
         content: composeInputsContent(d.content, d.input_values),
         versionNumber: d.version_number ?? 1,
+        // 저장 충돌 확인 기준(082) — 화면이 저장할 때 그대로 돌려보낸다
+        editVersion: editVersionOf(d),
         parentId: d.parent_id ?? null,
         originDocumentId: d.origin_document_id ?? null,
         originContext: d.origin_context ?? null,

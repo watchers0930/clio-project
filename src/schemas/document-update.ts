@@ -1,10 +1,11 @@
 import { isUserSettableStatus } from '@/lib/documents/document-status';
 import { BASE_AUTO_MARK, WEEK_AUTO_FIELDS, type WeekAutoFields } from '@/lib/documents/weekly-work-rows';
+import { isEditVersion } from '@/lib/documents/edit-version';
 
 /** Validate the existing PATCH contract without transforming or rewriting content. */
 export type DocumentUpdate = { content?: string; title?: string; status?: string };
 export function validateDocumentUpdate(body: unknown):
-  | { ok: true; updates: DocumentUpdate; baseAutoMarks?: string[]; baseWeekFields?: WeekAutoFields }
+  | { ok: true; updates: DocumentUpdate; baseAutoMarks?: string[]; baseWeekFields?: WeekAutoFields; baseEditVersion?: number }
   | { ok: false; error: string } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { ok: false, error: '요청 본문은 객체여야 합니다.' };
@@ -46,5 +47,16 @@ export function validateDocumentUpdate(body: unknown):
       baseWeekFields[key as (typeof WEEK_AUTO_FIELDS)[number]] = value;
     }
   }
-  return { ok: true, updates, ...(baseAutoMarks ? { baseAutoMarks } : {}), ...(baseWeekFields ? { baseWeekFields } : {}) };
+  // 화면이 불러올 때 본 수정 번호(082) — 저장 충돌 확인 기준(없으면 옛 화면: 확인 없이 저장)
+  let baseEditVersion: number | undefined;
+  if (Object.hasOwn(record, 'baseEditVersion')) {
+    if (!isEditVersion(record.baseEditVersion)) return { ok: false, error: 'baseEditVersion 형식이 올바르지 않습니다.' };
+    baseEditVersion = record.baseEditVersion;
+  }
+  return {
+    ok: true, updates,
+    ...(baseAutoMarks ? { baseAutoMarks } : {}),
+    ...(baseWeekFields ? { baseWeekFields } : {}),
+    ...(baseEditVersion !== undefined ? { baseEditVersion } : {}),
+  };
 }

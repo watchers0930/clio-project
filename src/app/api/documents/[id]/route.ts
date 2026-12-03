@@ -1,4 +1,5 @@
 import { validateDocumentUpdate } from '@/schemas/document-update';
+import { EDIT_CONFLICT_CODE, EDIT_CONFLICT_MESSAGE, editVersionOf, isContentEdit, resolveEditBase } from '@/lib/documents/edit-version';
 import { userDocumentUpdateViolation } from '@/lib/documents/document-status';
 import { isLockedDocumentError } from '@/lib/documents/locked-references';
 import { withMutation } from '@/lib/http/mutation-guard';
@@ -102,7 +103,7 @@ export async function PATCH(
     }
 
     // 현재 상태 기준 전환 규칙(DB 트리거 052와 동일) — 결재 상태 위조·결재 중 문서 수정 차단
-    const { data: current } = await supabase.from('documents').select('status, title, template_id, content, input_values').eq('id', id).maybeSingle();
+    const { data: current } = await supabase.from('documents').select('status, title, template_id, content, input_values, edit_version').eq('id', id).maybeSingle();
     if (!current) {
       return NextResponse.json<ApiResponse>({ success: false, error: '문서를 찾을 수 없습니다.' }, { status: 404 });
     }
@@ -136,12 +137,22 @@ export async function PATCH(
       }
     }
 
-    const { data, error } = await supabase
-      .from('documents')
-      .update(dbUpdates)
-      .eq('id', id)
-      .select()
-      .single();
+    // 저장 충돌 확인(082) — 내용 저장은 화면이 본 수정 번호일 때만, 같은 문장 안에서 번호를 올린다(조회~저장 사이 경합도 막힘)
+    let editBase: number | null = null;
+    if (isContentEdit(updates)) {
+      const resolved = resolveEditBase(editVersionOf(current), validated.baseEditVersion);
+      if (!resolved.ok) return editConflict();
+      editBase = resolved.base;
+      dbUpdates.edit_version = editBase + 1;
+    }
+    let updateQuery = supabase.from('documents').update(dbUpdates).eq('id', id);
+    if (editBase !== null) updateQuery = updateQuery.eq('edit_version', editBase);
+    const { data, error } = await updateQuery.select().maybeSingle();
+    if (!error && !data) {
+      if (editBase !== null) return editConflict();
+      console.error('[documents/[id]/PATCH] no row updated');
+      return NextResponse.json<ApiResponse>({ success: false, error: '문서 수정에 실패했습니다.' }, { status: 500 });
+    }
 
     if (error) {
       // 조회~수정 사이 결재 상신 등 경합 시 DB 트리거(052)가 거부 → 409로 사유 전달
@@ -168,6 +179,10 @@ export async function PATCH(
   } catch {
     return NextResponse.json<ApiResponse>({ success: false, error: '문서 수정에 실패했습니다.' }, { status: 500 });
   }
+}
+
+function editConflict() {
+  return NextResponse.json({ success: false, error: EDIT_CONFLICT_MESSAGE, code: EDIT_CONFLICT_CODE }, { status: 409 });
 }
 
 type CurrentDocument = { title: string | null; template_id: string | null; content: string | null; input_values: unknown };

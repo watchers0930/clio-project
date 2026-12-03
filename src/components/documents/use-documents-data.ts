@@ -19,14 +19,17 @@ export function useDocumentsData() {
   // 원본 파일 목록을 (실패 포함) 한 번 불러왔는지 — '0건'과 '아직 안 불러옴'을 구분한다
   const [sourceFilesLoaded, setSourceFilesLoaded] = useState(false);
 
-  const loadDocs = useCallback(async () => {
+  /** 문서 목록을 다시 불러온다. 받은 목록을 돌려준다(실패면 null) — 호출부가 열린 문서를 새 값으로 바꿀 때 쓴다 */
+  const loadDocs = useCallback(async (): Promise<Document[] | null> => {
     try {
       const res = await fetch('/api/documents');
-      if (res.ok) {
-        const data = await res.json();
-        setDocs(data.documents ?? []);
-      }
+      if (!res.ok) return null;
+      const data = await res.json();
+      const list: Document[] = data.documents ?? [];
+      setDocs(list);
+      return list;
     } catch {
+      return null;
     } finally {
       setLoading(false);
     }
