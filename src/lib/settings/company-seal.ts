@@ -3,10 +3,12 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { isEmploymentCertificateTemplateName } from '@/lib/templates/employment-certificate';
 import { isStandardLaborContractTemplateName } from '@/lib/templates/standard-labor-contract';
 import { isShareTransferTemplateName } from '@/lib/templates/share-transfer';
+import { isQuoteTemplateName } from '@/lib/templates/quote';
 
-/** 회사가 발급하는 문서(재직증명서·근로계약서) — signature_image_src 가 '회사 직인' 자리다 */
+/** 회사가 발급하는 문서(재직증명서·근로계약서·견적서) — signature_image_src 가 '회사 직인' 자리다 */
 export function isCompanyIssuedTemplateName(templateName: string | null | undefined): boolean {
-  return isEmploymentCertificateTemplateName(templateName) || isStandardLaborContractTemplateName(templateName);
+  return isEmploymentCertificateTemplateName(templateName) || isStandardLaborContractTemplateName(templateName)
+    || isQuoteTemplateName(templateName);
 }
 
 /**

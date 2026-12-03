@@ -36,7 +36,9 @@ export function useFieldExtraction({
       ])) as TemplateFieldDefinition[];
 
     const AUTO_INPUT_KEYS = new Set(['author', 'author_department', 'author_position', 'report_date', 'report_time']);
-    const targetFields = resolvedFields.filter((f) => !f.autoFill && !f.aiAssist && !AUTO_INPUT_KEYS.has(f.key));
+    // 표 편집기가 JSON 배열로 채우는 칸 — AI 가 일반 글을 넣으면 표가 '손상'으로 잠기므로 추출 대상에서 뺀다
+    const ROW_DATA_KEYS = new Set(['work_rows', 'quote_items']);
+    const targetFields = resolvedFields.filter((f) => !f.autoFill && !f.aiAssist && !AUTO_INPUT_KEYS.has(f.key) && !ROW_DATA_KEYS.has(f.key));
     if (targetFields.length === 0) return;
 
     setExtractingFields(true);

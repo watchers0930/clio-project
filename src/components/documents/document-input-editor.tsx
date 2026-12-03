@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import type { DocumentItem } from '@/components/documents/page-types';
 import { DocumentInputFields } from '@/components/documents/document-input-fields';
+import { isPdfOnlyTemplateName } from '@/lib/templates/output-format-rules';
 import { validateDocumentInputs, type InputValidationResult } from '@/lib/documents/input-validation';
 import {
   resolveDocumentInputForm,
@@ -174,7 +175,7 @@ export function DocumentInputEditor({
         {form.kind === 'leave' && (
           <p>문서 입력값만 변경됩니다. 연결된 휴가 신청은 <strong>휴가 관리</strong>에서 수정하세요.</p>
         )}
-        <p>저장한 입력값은 레이아웃 보기와 PDF·DOCX 다운로드에 함께 반영됩니다.</p>
+        <p>저장한 입력값은 레이아웃 보기와 {isPdfOnlyTemplateName(form.templateName) ? 'PDF' : 'PDF·DOCX'} 다운로드에 함께 반영됩니다.</p>
       </div>
 
       <DocumentInputFields

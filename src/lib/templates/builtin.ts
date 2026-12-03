@@ -8,6 +8,7 @@ import {
   BUILTIN_WORKLOG_TEMPLATE_ID,
   BUILTIN_WEEKLY_REPORT_TEMPLATE_ID,
   BUILTIN_SHARE_TRANSFER_TEMPLATE_ID,
+  BUILTIN_QUOTE_TEMPLATE_ID,
 } from '@/lib/templates/builtin-registry';
 import type { DbTemplate } from '@/lib/supabase/types';
 import { parseTemplateBundle, type TemplateBundle } from '@/lib/templates/template-schema';
@@ -37,6 +38,7 @@ import {
   isShareTransferTemplateName,
   SHARE_TRANSFER_TEMPLATE_DESCRIPTION,
 } from '@/lib/templates/share-transfer';
+import { createQuoteTemplateBundle, QUOTE_TEMPLATE_NAME, QUOTE_TEMPLATE_DESCRIPTION } from '@/lib/templates/quote';
 import {
   createWeeklyReportTemplateBundle,
   WEEKLY_REPORT_TEMPLATE_NAME,
@@ -57,6 +59,7 @@ export {
   BUILTIN_WORKLOG_TEMPLATE_ID,
   BUILTIN_WEEKLY_REPORT_TEMPLATE_ID,
   BUILTIN_SHARE_TRANSFER_TEMPLATE_ID,
+  BUILTIN_QUOTE_TEMPLATE_ID,
 };
 
 type BuiltinTemplateRecord = Pick<
@@ -106,6 +109,14 @@ export function resolveBuiltinTemplate(
         name: SHARE_TRANSFER_TEMPLATE_NAME,
         content: JSON.stringify(createShareTransferTemplateBundle()),
         description: SHARE_TRANSFER_TEMPLATE_DESCRIPTION,
+        placeholders: [],
+        template_file_id: null,
+      };
+    case BUILTIN_QUOTE_TEMPLATE_ID:
+      return {
+        name: QUOTE_TEMPLATE_NAME,
+        content: JSON.stringify(createQuoteTemplateBundle()),
+        description: QUOTE_TEMPLATE_DESCRIPTION,
         placeholders: [],
         template_file_id: null,
       };

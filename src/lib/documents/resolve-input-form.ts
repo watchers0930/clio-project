@@ -5,12 +5,12 @@ import { BUILTIN_TEMPLATES, type BuiltinTemplateKey } from '@/lib/templates/buil
 import { resolveDocumentTemplate } from '@/lib/templates/resolve-document-template';
 
 /**
- * 입력값 편집 정책 — 어떤 양식인지는 resolveDocumentTemplate 이 정하고, 여기는 "편집 대상 6종인가 + 필드·UI 플래그"만.
+ * 입력값 편집 정책 — 어떤 양식인지는 resolveDocumentTemplate 이 정하고, 여기는 "편집 대상 7종인가 + 필드·UI 플래그"만.
  * 순수 함수(서버 PATCH 검증·화면 편집기 공용).
  */
 export type InputFormKind =
   | 'leave' | 'weekly' | 'employment-cert' | 'worklog'
-  | 'standard-labor-contract' | 'share-transfer';
+  | 'standard-labor-contract' | 'share-transfer' | 'quote';
 export interface ResolvedInputForm {
   kind: InputFormKind;
   templateName: string;
@@ -29,6 +29,7 @@ const EDITABLE_KIND: Partial<Record<BuiltinTemplateKey, InputFormKind>> = {
   'worklog': 'worklog',
   'standard-labor-contract': 'standard-labor-contract',
   'share-transfer': 'share-transfer',
+  'quote': 'quote',
 };
 
 export function resolveDocumentInputForm(input: {

@@ -5,15 +5,16 @@ import { STANDARD_LABOR_CONTRACT_TEMPLATE_NAME, isStandardLaborContractTemplateN
 import { WEEKLY_REPORT_TEMPLATE_NAME, isWeeklyReportTemplateName } from '@/lib/templates/weekly-report';
 import { WORKLOG_TEMPLATE_NAME, isWorklogTemplateName } from '@/lib/templates/worklog';
 import { SHARE_TRANSFER_TEMPLATE_NAME, isShareTransferTemplateName } from '@/lib/templates/share-transfer';
+import { QUOTE_TEMPLATE_NAME, isQuoteTemplateName } from '@/lib/templates/quote';
 
 /**
- * 빌트인(코드 내장) 양식 7종의 식별 표 — key·id·정식 이름·레거시 제목 판정기만 둔다(번들 생성 없음).
+ * 빌트인(코드 내장) 양식 8종의 식별 표 — key·id·정식 이름·레거시 제목 판정기만 둔다(번들 생성 없음).
  * 순수 모듈(서버·화면 공용). 번들이 필요하면 builtin.ts 의 resolveBuiltinTemplateBundle(id).
  * 레거시 제목 정규식은 076 SQL public.document_builtin_template_name 과 같아야 한다 — 바꿀 때 함께.
  */
 export type BuiltinTemplateKey =
   | 'employment-certificate' | 'leave-application' | 'approval-request'
-  | 'standard-labor-contract' | 'weekly-report' | 'worklog' | 'share-transfer';
+  | 'standard-labor-contract' | 'weekly-report' | 'worklog' | 'share-transfer' | 'quote';
 
 export interface BuiltinTemplateDescriptor {
   key: BuiltinTemplateKey;
@@ -30,6 +31,7 @@ export const BUILTIN_STANDARD_LABOR_CONTRACT_TEMPLATE_ID = '__builtin_standard_l
 export const BUILTIN_WORKLOG_TEMPLATE_ID = '__builtin_worklog__';
 export const BUILTIN_WEEKLY_REPORT_TEMPLATE_ID = '__builtin_weekly_report__';
 export const BUILTIN_SHARE_TRANSFER_TEMPLATE_ID = '__builtin_share_transfer__';
+export const BUILTIN_QUOTE_TEMPLATE_ID = '__builtin_quote__';
 
 export const BUILTIN_TEMPLATES: readonly BuiltinTemplateDescriptor[] = [
   { key: 'employment-certificate', id: BUILTIN_EMPLOYMENT_CERTIFICATE_TEMPLATE_ID, name: EMPLOYMENT_CERTIFICATE_TEMPLATE_NAME, matchesLegacyName: isEmploymentCertificateTemplateName },
@@ -39,6 +41,8 @@ export const BUILTIN_TEMPLATES: readonly BuiltinTemplateDescriptor[] = [
   { key: 'weekly-report', id: BUILTIN_WEEKLY_REPORT_TEMPLATE_ID, name: WEEKLY_REPORT_TEMPLATE_NAME, matchesLegacyName: isWeeklyReportTemplateName },
   { key: 'worklog', id: BUILTIN_WORKLOG_TEMPLATE_ID, name: WORKLOG_TEMPLATE_NAME, matchesLegacyName: isWorklogTemplateName },
   { key: 'share-transfer', id: BUILTIN_SHARE_TRANSFER_TEMPLATE_ID, name: SHARE_TRANSFER_TEMPLATE_NAME, matchesLegacyName: isShareTransferTemplateName },
+  // 견적서는 12-03 신설 — 양식명이 저장되지 않은 옛 문서가 없으므로 제목이 정확히 '견적서'일 때만(076 SQL 은 휴가원 판정에만 쓰여 목록에 넣지 않음)
+  { key: 'quote', id: BUILTIN_QUOTE_TEMPLATE_ID, name: QUOTE_TEMPLATE_NAME, matchesLegacyName: isQuoteTemplateName },
 ];
 
 export function builtinById(id: string | null | undefined): BuiltinTemplateDescriptor | null {

@@ -34,8 +34,8 @@ test('사례표의 SQL 기대값(sqlName)은 TS 판정과 같은 의미다 — 0
   }
 });
 
-test('빌트인 7종 모두 id로 번들을 만들 수 있고 이름이 정식 이름과 같다', () => {
-  assert.equal(BUILTIN_TEMPLATES.length, 7);
+test('빌트인 8종 모두 id로 번들을 만들 수 있고 이름이 정식 이름과 같다', () => {
+  assert.equal(BUILTIN_TEMPLATES.length, 8);
   for (const t of BUILTIN_TEMPLATES) {
     assert.equal(resolveBuiltinTemplateBundle(t.id)?.name, t.name, t.key);
     assert.equal(builtinByExactName(t.name)?.key, t.key);

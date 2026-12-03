@@ -1,5 +1,6 @@
 import { isEmploymentCertificateTemplateName } from '@/lib/templates/employment-certificate';
 import { isShareTransferTemplateName } from '@/lib/templates/share-transfer';
+import { isQuoteTemplateName } from '@/lib/templates/quote';
 import { isProposalTemplateName } from '@/lib/templates/proposal';
 import { isDownloadFormat, type DownloadFormat } from '@/lib/documents/download-format';
 import type { ResolvedDocumentTemplate } from '@/lib/templates/resolve-document-template';
@@ -7,9 +8,10 @@ import type { ResolvedDocumentTemplate } from '@/lib/templates/resolve-document-
 /**
  * PDF로만 생성하는 빌트인 양식 — 화면(새 문서 출력 포맷)과 서버(생성 API)가 같은 규칙을 쓴다.
  * 주식양수도계약서는 HTML→DOCX 변환에서 조항 제목·서명란·안내 상자가 빠지고 빈칸에 입력 안내문이 찍혀 PDF 전용으로 둔다.
+ * 견적서도 공급자 표·직인·품목 합계 행을 DOCX 변환이 살리지 못해 PDF 전용(12-03 대장 결정).
  */
 export function isPdfOnlyTemplateName(templateName: string | null | undefined): boolean {
-  return isEmploymentCertificateTemplateName(templateName) || isShareTransferTemplateName(templateName);
+  return isEmploymentCertificateTemplateName(templateName) || isShareTransferTemplateName(templateName) || isQuoteTemplateName(templateName);
 }
 
 /** 다운로드 포맷 판단 재료 — 서버(다운로드 라우트)와 화면(뷰어 선택지)이 같은 값을 만들어 넘긴다 */

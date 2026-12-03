@@ -1,6 +1,7 @@
 import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { formatSalaryAmount, formatPhoneNumber } from '@/lib/templates/standard-labor-contract';
 import { applyShareTransferDisplay } from '@/lib/templates/share-transfer';
+import { applyQuoteDisplay } from '@/lib/templates/quote';
 import { collapseRepeatedDates, workRowsHaveProgress } from '@/lib/documents/weekly-work-rows';
 
 export interface TemplateRenderSection {
@@ -238,6 +239,7 @@ export function buildTemplateRenderData(params: {
     replacements.employee_contact_display = formatPhoneNumber(replacements.employee_contact);
   }
   applyShareTransferDisplay(replacements);
+  applyQuoteDisplay(replacements);
 
   // SQL leave_balance가 정책의 유일 출처다. 서버 집계 스냅샷을 보존하고,
   // 동기 미리보기에는 공휴일·신청 내역 없는 임의 계산값을 표시하지 않는다.

@@ -1,13 +1,14 @@
 import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
 import type { ResolvedInputForm } from '@/lib/documents/resolve-input-form';
 import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
+import { parseQuoteItems } from '@/lib/documents/quote-items';
 import { SERVER_OWNED_INPUT_KEYS } from '@/lib/documents/embedded-inputs';
 
 /**
  * 양식 입력값 검증 — 서버 PATCH 와 화면 편집기가 같은 함수를 쓴다(화면 검증만으로 끝내지 않음, 설계 F3-R5).
  * 순수 함수.
  */
-export type InputValidationRule = 'currency' | 'integer' | 'phone' | 'select' | 'checkbox' | 'length' | 'weekly-rows';
+export type InputValidationRule = 'currency' | 'integer' | 'phone' | 'select' | 'checkbox' | 'length' | 'weekly-rows' | 'quote-items';
 export interface InputValidationResult {
   valid: boolean;
   /** 필수 누락(보이는 필드만) */
@@ -93,6 +94,10 @@ export function validateDocumentInputs(
 
   if (form.kind === 'weekly' && changed('work_rows') && !parseWorkRows(values.work_rows ?? '').ok) {
     invalidFields.push({ key: 'work_rows', label: '금주 업무', rule: 'weekly-rows' });
+  }
+  // 견적서 품목: 구조·행 수·칸 길이(30행·품명 100자 등) — 화면 편집기와 같은 파서
+  if (form.kind === 'quote' && changed('quote_items') && !parseQuoteItems(values.quote_items ?? '').ok) {
+    invalidFields.push({ key: 'quote_items', label: '품목', rule: 'quote-items' });
   }
 
   return { valid: missingLabels.length === 0 && invalidFields.length === 0, missingLabels, invalidFields };

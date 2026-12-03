@@ -147,8 +147,8 @@ export function isStandardLaborContractTemplateName(templateName: string | null 
   return Boolean(templateName && /근로계약서/.test(templateName));
 }
 
-/** 숫자 → 한글 금액 (예: 3000000 → 삼백만) */
-function numberToKorean(num: number): string {
+/** 숫자 → 한글 금액 (예: 3000000 → 삼백만) — 견적서 '일금 ○○원정'도 같은 함수를 쓴다 */
+export function numberToKorean(num: number): string {
   if (num === 0) return '영';
   const digits = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
   const smallUnit = ['', '십', '백', '천'];

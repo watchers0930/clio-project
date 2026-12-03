@@ -6,6 +6,7 @@ import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
 import { LeaveEmployeePicker } from '@/components/documents/LeaveEmployeePicker';
 import { EmploymentCertAutofill, type SelfProfile } from '@/components/documents/EmploymentCertAutofill';
 import { WeeklyWorkRowsEditor } from '@/components/documents/WeeklyWorkRowsEditor';
+import { QuoteItemsEditor } from '@/components/documents/QuoteItemsEditor';
 import { MeetingContentInput } from '@/components/documents/MeetingContentInput';
 import { TemplateFieldInput } from '@/components/documents/TemplateFieldInput';
 import { TemplateFieldSections } from '@/components/documents/template-field-sections';
@@ -13,7 +14,7 @@ import { NDA_CLAUSE_TEXT } from '@/lib/templates/standard-labor-contract';
 
 /**
  * 생성·편집 공용 입력폼. 필드 그룹(자동/수동/AI)·조건부 노출(showWhen)·양식별 특수 UI
- * (휴가원 직원선택·재직증명서 프로필·주간업무 행·회의록·근로계약서 서약)를 조합한다.
+ * (휴가원 직원선택·재직증명서 프로필·주간업무 행·견적서 품목·회의록·근로계약서 서약)를 조합한다.
  *
  * 단일 책임: 입력값 UI만 담당한다. PATCH 저장·뷰어 상태·생성 실행·출력 포맷은 이 컴포넌트의
  * 책임이 아니다(각각 저장 훅 / 뷰어 / 생성 step이 담당). 값 갱신은 함수형 onChange로 위임한다.
@@ -88,7 +89,16 @@ export function DocumentInputFields({
     return true;
   });
   const hasFieldGroups = manualFields.some((field) => field.group);
-  const renderManualField = (field: TemplateFieldDefinition) => (
+  const renderManualField = (field: TemplateFieldDefinition) => field.key === 'quote_items' ? (
+    // 견적서 품목: 섹션 그리드 두 칸을 다 쓰는 표 편집기(부가세 선택값으로 금액 미리 계산)
+    <div key={field.key} className="sm:col-span-2">
+      <QuoteItemsEditor
+        value={documentInputs.quote_items ?? ''}
+        vatMode={documentInputs.vat_mode ?? ''}
+        onChange={(json) => onSetDocumentInputs((prev) => ({ ...prev, quote_items: json }))}
+      />
+    </div>
+  ) : (
     <TemplateFieldInput
       key={field.key}
       field={field}
