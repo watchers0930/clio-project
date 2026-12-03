@@ -40,7 +40,7 @@ export function ShareLinkModal({
   const [reviewMessage, setReviewMessage] = useState('');
   const [sendingReviewRequest, setSendingReviewRequest] = useState(false);
   // 이 문서로 만든 외부 공유 링크 목록·해제(유출된 링크를 끊을 수 있게)
-  const shareLinks = useShareLinks(resourceType, resourceId);
+  const shareLinks = useShareLinks({ resourceType, resourceId });
   const toast = useToast();
   const internal = useInternalShare(resourceType, resourceId);
 

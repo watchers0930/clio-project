@@ -5,7 +5,7 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { getAuthUserId } from '@/lib/auth-helper';
 import { recordAuditEvent } from '@/lib/audit';
 import { getExternalShareRight } from '@/lib/share/share-rights';
-import { isShareResourceId, isShareResourceType, parseShareCreate } from '@/lib/share/share-request';
+import { isShareResourceId, isShareResourceType, parseShareCreate, SHARE_LINK_LIST_LIMIT } from '@/lib/share/share-request';
 import { randomBytes } from 'crypto';
 import { hashLinkPassword } from '@/lib/share/link-password';
 
@@ -13,7 +13,6 @@ function generateToken(): string {
   return randomBytes(16).toString('hex');
 }
 
-const LIST_LIMIT = 200;
 
 /**
  * GET /api/share — 내 공유 링크 목록
@@ -40,7 +39,7 @@ export async function GET(request: NextRequest) {
       .select('id, token, resource_type, resource_id, title, expires_at, view_count, created_at, password_hash')
       .eq('created_by', authUserId);
     if (filtered) query = query.eq('resource_type', resourceType!).eq('resource_id', resourceId!);
-    const { data: links, error } = await query.order('created_at', { ascending: false }).limit(LIST_LIMIT);
+    const { data: links, error } = await query.order('created_at', { ascending: false }).limit(SHARE_LINK_LIST_LIMIT);
     // 조회 실패를 빈 목록으로 보이면 유출 링크를 끊으러 온 사람이 '링크 없음'으로 오해한다
     if (error) {
       console.error('[share/GET]', error.message);

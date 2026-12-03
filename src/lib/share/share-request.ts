@@ -3,6 +3,9 @@ import { UUID_RE } from '@/lib/documents/document-links';
 /** 외부 공유 링크를 만들 수 있는 대상 — 공개 조회(GET /api/share/[token])가 처리하는 종류와 같다. */
 export type ShareResourceType = 'document' | 'file';
 
+/** 내 공유 링크 목록 상한(GET /api/share) — 화면은 이만큼 오면 '최근 N개만' 안내 */
+export const SHARE_LINK_LIST_LIMIT = 200;
+
 export interface ShareCreateInput {
   resourceType: ShareResourceType;
   resourceId: string;

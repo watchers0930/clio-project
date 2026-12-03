@@ -2,7 +2,7 @@
 
 import { csrfFetch } from '@/hooks/csrf-client';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Building2, Users, PenLine, FileText, LayoutGrid, Mail, Lock, HardDrive, Network, NotebookPen } from 'lucide-react';
+import { Building2, Users, PenLine, FileText, LayoutGrid, Mail, Lock, HardDrive, Network, NotebookPen, Link2 } from 'lucide-react';
 import { Spinner, Tabs, ConfirmDialog } from '@/components/ui';
 import { useToast } from '@/components/ui/toast';
 import TemplatesPage from '@/app/(app)/templates/page';
@@ -17,12 +17,13 @@ import { MemoLockSection } from '@/components/settings/memo-lock-section';
 import { LocalSyncSection } from '@/components/settings/local-sync-section';
 import { OrgChartSection } from '@/components/settings/org-chart-section';
 import { AutologSection } from '@/components/settings/autolog-section';
+import { ShareLinksSection } from '@/components/settings/share-links-section';
 import type { Department, UserItem } from '@/components/settings/types';
 import { useAuthStore } from '@/store/auth-store';
 import { useConfirmDialog } from '@/hooks/use-confirm-dialog';
 import { cn } from '@/lib/utils';
 
-type SettingsTab = 'departments' | 'users' | 'org-chart' | 'signature' | 'templates' | 'menus' | 'gmail' | 'memo-lock' | 'local-sync' | 'autolog';
+type SettingsTab = 'departments' | 'users' | 'org-chart' | 'signature' | 'templates' | 'menus' | 'gmail' | 'memo-lock' | 'local-sync' | 'autolog' | 'share-links';
 
 interface SettingsPageShellProps {
   initialTab?: SettingsTab;
@@ -192,6 +193,7 @@ export function SettingsPageShell({ initialTab = 'departments', gmailSuccess, gm
     { id: 'gmail', label: 'Gmail', icon: <Mail size={15} /> },
     { id: 'local-sync', label: '로컬 동기화', icon: <HardDrive size={15} /> },
     { id: 'autolog', label: '주간업무 자동기록', icon: <NotebookPen size={15} /> },
+    { id: 'share-links', label: '공유 링크', icon: <Link2 size={15} /> },
   ];
 
   return (
@@ -284,6 +286,7 @@ export function SettingsPageShell({ initialTab = 'departments', gmailSuccess, gm
       {tab === 'memo-lock' && <MemoLockSection />}
       {tab === 'local-sync' && <LocalSyncSection />}
       {tab === 'autolog' && <AutologSection openConfirm={openConfirm} closeConfirm={closeConfirm} />}
+      {tab === 'share-links' && <ShareLinksSection />}
 
       <DepartmentModal
         open={showDeptModal}
