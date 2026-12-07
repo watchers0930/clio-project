@@ -148,3 +148,10 @@ test('미리보기·PDF 렌더: 남은 {{키}} 없음, 품목 행은 HTML 로 �
   assert.ok(!html.includes('예: 주식회사 OOO') && !html.includes('숫자만 입력'), 'placeholder 누출');
   assert.ok(!/\{\{[^}]+\}\}/.test(html), '치환 안 된 키');
 });
+
+test('담당자: 견적서는 입력칸(대리 작성), 주간업무는 자동입력 유지', () => {
+  const quoteAuthor = QUOTE_FIELDS.find((f) => f.key === 'author');
+  assert.ok(quoteAuthor && !quoteAuthor.autoFill && quoteAuthor.group);
+  const weekly = builtinTemplateBundleByExactName('주간업무');
+  assert.equal(weekly?.bundle.fields.find((f) => f.key === 'author')?.autoFill, 'user');
+});

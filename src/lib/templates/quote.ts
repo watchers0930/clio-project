@@ -33,10 +33,11 @@ export const QUOTE_FIELDS: TemplateFieldDefinition[] = [
   { key: 'recipient_name', label: '수신처(상호 또는 성명)', type: 'text', required: true, placeholder: '예: 주식회사 OOO', group: GROUP_TO },
   { key: 'recipient_contact_person', label: '수신 담당자', type: 'text', placeholder: '예: 홍길동 과장', group: GROUP_TO },
   { key: 'recipient_contact', label: '수신 담당자 연락처', type: 'text', format: 'phone', placeholder: '숫자만 입력', group: GROUP_TO },
-  { key: 'author', label: '담당자', type: 'text', autoFill: 'user' },
   { key: 'supplier_name', label: '상호', type: 'text', required: true, defaultValue: COMPANY.name, group: GROUP_SUPPLIER },
   { key: 'business_registration_no', label: '사업자등록번호', type: 'text', defaultValue: COMPANY.registrationNo, group: GROUP_SUPPLIER },
   { key: 'representative_name', label: '대표자', type: 'text', defaultValue: COMPANY.representative, group: GROUP_SUPPLIER },
+  // 대리 작성 가능 — 비워 두면 생성할 때 서버가 로그인 직원 이름을 넣는다(generate-document, 12-07 대장 결정)
+  { key: 'author', label: '담당자', type: 'text', placeholder: '비워 두면 생성할 때 작성자 이름이 들어갑니다', group: GROUP_SUPPLIER },
   { key: 'company_phone', label: '연락처', type: 'text', format: 'phone', defaultValue: COMPANY.phone, group: GROUP_SUPPLIER },
   { key: 'company_address', label: '주소', type: 'textarea', defaultValue: COMPANY.address, group: GROUP_SUPPLIER },
   { key: 'business_type', label: '업태', type: 'text', defaultValue: COMPANY.businessType, group: GROUP_SUPPLIER },

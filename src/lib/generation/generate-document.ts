@@ -38,6 +38,7 @@ import { signatureBufferToDataUrl } from '@/lib/utils/signature-data-url';
 import { isPdfOnlyTemplateName } from '@/lib/templates/output-format-rules';
 import { isCompanyIssuedTemplateName, loadCompanySeal, pickSignatureSlotImage } from '@/lib/settings/company-seal';
 import { serverQuoteInputs } from '@/lib/documents/quote-number';
+import { builtinById } from '@/lib/templates/builtin-registry';
 import { parseGenerationInputs, validateGenerationInputs } from './validate-generation-inputs';
 
 
@@ -161,12 +162,17 @@ export async function generateDocument(request: NextRequest) {
     if (contractResponse) return contractResponse;
     console.log('[generate] 계약서 경로 미진입. contractFormData:', !!contractFormData, 'templateBuffer:', !!templateBuffer, 'templateName:', templateName);
 
+    // 담당자(author) — 빌트인 양식에서 자동입력이 아닌 입력칸이면(견적서) 사용자가 쓴 값, 비었으면 로그인 직원. 그 밖은 늘 로그인 직원.
+    // 빌트인만: 다운로드 렌더(template-render-inputs)가 빌트인만 저장된 담당자를 쓰므로 같은 기준(DB 사용자 양식은 생성·다운로드가 어긋나지 않게)
+    const authorEditable = !!builtinById(templateId) && (templateBundle?.fields.some((field) => field.key === 'author' && !field.autoFill) ?? false);
+    const author = authorEditable && documentInputs.author?.trim() ? documentInputs.author.trim() : userName;
+
     // AI 콘텐츠 생성 (포맷별 분기)
     const resolvedDocumentInputs = {
       ...documentInputs,
       ...leaveOverrides,
       ...quoteOverrides,
-      author: userName,
+      author,
       author_department: userDept,
       author_position: userPosition,
       report_date: todayStr,
