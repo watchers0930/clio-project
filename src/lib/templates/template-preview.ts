@@ -136,9 +136,9 @@ export function buildTemplatePreviewData(bundle: TemplateBundle, name: string) {
     for (const key of ['author', 'author_department', 'author_position', 'report_date', 'report_date_ko', 'report_period', 'next_week_plan']) {
       replacements[key] = '';
     }
-    // 금주 업무 표: 미리보기는 입력이 없으므로 빈 행 1개로 표 형태만 보여준다.
-    replacements.work_rows_html = buildWorkRowsHtml('');
-    replacements.work_rows_head_html = buildWorkRowsHeadHtml('');
+    // 금주 업무 표: 미리보기는 입력이 없으므로 빈 행 1개로 표 형태만 보여준다. 새 문서는 프로젝트별 표(12-07)
+    replacements.work_rows_html = buildWorkRowsHtml('', 'project');
+    replacements.work_rows_head_html = buildWorkRowsHeadHtml('', 'project');
   }
 
   return replacements;

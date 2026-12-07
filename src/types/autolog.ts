@@ -3,6 +3,8 @@ export type PendingReason = 'locked' | 'new_version' | 'manual_report' | 'confli
 export interface AutologItem {
   id: string; user_id: string; work_date: string; task_key: string;
   title: string; content: string; progress: string; source: 'mcp' | 'dashboard'; client: string;
+  /** 프로젝트명(086, 12-07) — 비면 문서에서 '기타'로 묶임 */
+  project?: string;
   sync_status: SyncStatus; pending_reason: PendingReason; notified_at: string | null;
   created_at: string; updated_at: string;
 }
@@ -12,13 +14,13 @@ export interface AutologWeek {
   period_written: string | null; report_date_written: string | null; rows_hash: string | null;
   embedded_at: string | null;
 }
-export interface ItemInput { date: string; task_key: string; title: string; content: string; progress: string; }
+export interface ItemInput { date: string; task_key: string; title: string; content: string; progress: string; project: string; }
 export interface SyncResult { state: string; document_id: string | null; }
 export interface ItemResult { status: 'created' | 'updated' | 'unchanged' | 'deleted' | 'restored'; item: AutologItem | null; sync: SyncResult | null; }
 
 // ── 화면용(camelCase) — 서버 응답(snake_case)을 lib/autolog/client-contract.ts 가 이 모양으로 바꾼다(설계 §21 R10) ──
 export interface AutologItemView {
-  id: string; workDate: string; taskKey: string; title: string; content: string; progress: string;
+  id: string; workDate: string; taskKey: string; title: string; content: string; progress: string; project: string;
   source: AutologItem['source']; client: string; syncStatus: SyncStatus; pendingReason: PendingReason; updatedAt: string;
 }
 export interface AutologCandidateView { id: string; title: string; createdAt: string; }

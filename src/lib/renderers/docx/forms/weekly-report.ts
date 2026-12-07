@@ -21,7 +21,7 @@ import {
   approvalSignParagraph,
   approvalBoxLabelCell,
 } from '../shared';
-import { collapseRepeatedDates, workRowsHaveProgress } from '@/lib/documents/weekly-work-rows';
+import { collapseRepeatedDates, groupRowsByProject, workLayoutOf, workRowsHaveProgress } from '@/lib/documents/weekly-work-rows';
 
 export function buildWeeklyReportDocxChildren(
   r: Record<string, string>,
@@ -113,15 +113,25 @@ export function buildWeeklyReportDocxChildren(
   } catch {
     // 파싱 실패 시 빈 표
   }
-  workRows = workRows.filter((x) => x && (x.date || x.content || x.progress || x.note));
+  workRows = workRows.filter((x) => x && (x.date || x.content || x.progress || x.note || x.project));
+  // 프로젝트별 문서(12-07): 프로젝트당 한 줄, 내용 칸에 작업을 줄바꿈으로(2개 이상이면 '·'), 진행율·비고는 프로젝트당 하나 — HTML 과 같은 규칙
+  const projectLayout = workLayoutOf({ ...r, ...documentInputs }) === 'project';
+  if (projectLayout) {
+    workRows = groupRowsByProject(workRows.map((x) => ({
+      date: x.date ?? '', content: x.content ?? '', progress: x.progress ?? '', note: x.note ?? '', project: x.project ?? '',
+    }))).map((g) => ({
+      date: g.project, content: g.contents.map((c) => (g.contents.length > 1 ? `· ${c}` : c)).join('\n'), progress: g.progress, note: g.note,
+    }));
+  }
   // 진행율 칸은 진행율이 있는 문서에만(HTML 양식과 같은 규칙). 날짜 칸은 '12/01 (화)'(9자) 폭 —
   // Word·한글은 글꼴(11pt)·셀 여백이 커서 HTML(14%)보다 2%p 넓게 둬 줄바꿈 여유 확보(반증 검토 MED)
   const progress = workRowsHaveProgress(workRows);
-  workRows = collapseRepeatedDates(workRows);
-  const DATE_W = 16, CONTENT_W = progress ? 54 : 66, PROG_W = 12, NOTE_W = 18;
+  if (!projectLayout) workRows = collapseRepeatedDates(workRows);
+  // 첫 칸 = 날짜(이전 문서) 또는 프로젝트(묶은 뒤 date 자리에 프로젝트명)
+  const DATE_W = projectLayout ? 20 : 16, CONTENT_W = (progress ? 54 : 66) - (projectLayout ? 4 : 0), PROG_W = 12, NOTE_W = 18;
   const workTableRows: TableRow[] = [
     new TableRow({ children: [
-      leaveLabelCell('날짜', fontFamily, fontSize, 1, DATE_W),
+      leaveLabelCell(projectLayout ? '프로젝트' : '날짜', fontFamily, fontSize, 1, DATE_W),
       leaveLabelCell('내용', fontFamily, fontSize, 1, CONTENT_W),
       ...(progress ? [leaveLabelCell('진행율', fontFamily, fontSize, 1, PROG_W)] : []),
       leaveLabelCell('비고', fontFamily, fontSize, 1, NOTE_W),

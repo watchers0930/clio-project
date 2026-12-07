@@ -15,7 +15,7 @@ const strOrNull = (v: unknown): string | null => (typeof v === 'string' && v ? v
 function toItem(raw: Raw): AutologItemView {
   return {
     id: str(raw.id), workDate: str(raw.work_date), taskKey: str(raw.task_key), title: str(raw.title),
-    content: str(raw.content), progress: str(raw.progress),
+    content: str(raw.content), progress: str(raw.progress), project: str(raw.project),
     source: raw.source === 'dashboard' ? 'dashboard' : 'mcp', client: str(raw.client),
     syncStatus: (str(raw.sync_status) || 'pending') as SyncStatus,
     pendingReason: (strOrNull(raw.pending_reason) as PendingReason),

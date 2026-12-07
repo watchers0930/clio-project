@@ -38,6 +38,8 @@ import { isPdfOnlyTemplateName } from '@/lib/templates/output-format-rules';
 import { isCompanyIssuedTemplateName, loadCompanySeal, pickSignatureSlotImage } from '@/lib/settings/company-seal';
 import { serverQuoteInputs } from '@/lib/documents/quote-number';
 import { builtinById } from '@/lib/templates/builtin-registry';
+import { isWeeklyReportTemplateName } from '@/lib/templates/weekly-report';
+import { WORK_LAYOUT_KEY } from '@/lib/documents/weekly-work-rows';
 import { parseGenerationBody, validateGenerationInputs } from './validate-generation-inputs';
 
 
@@ -148,7 +150,9 @@ export async function generateDocument(request: NextRequest) {
     const { todayStr, timeStr, reportNo, enrichedInstructions } = buildInstructionMeta(userName, userDept, instructions);
     // 견적번호 자동 부여(무작위 8-3-3) — 형식 거부를 모두 지난 뒤에(빈칸일 때만)
     const quoteOverrides = await serverQuoteInputs(templateName, documentInputs);
-    const storedInputs = { ...leaveInputs, ...quoteOverrides };
+    // 새 주간업무는 프로젝트별 표(12-07 대장) — 서버 소유 키라 이후 저장에도 유지(이전 문서는 키가 없어 날짜별 그대로)
+    const layoutOverrides: Record<string, string> = isWeeklyReportTemplateName(templateName) ? { [WORK_LAYOUT_KEY]: 'project' } : {};
+    const storedInputs = { ...leaveInputs, ...quoteOverrides, ...layoutOverrides };
 
     // ── 계약서 직접 치환 경로 (AI 미사용) ──
     const persistContext: PersistContext = { supabase, authUserId, templateId, templateName, sourceFileIds, versionFields, originDocumentId, originContext, format };
@@ -165,6 +169,7 @@ export async function generateDocument(request: NextRequest) {
     const resolvedDocumentInputs = {
       ...documentInputs,
       ...leaveOverrides,
+      ...layoutOverrides,
       ...quoteOverrides,
       author,
       author_department: userDept,

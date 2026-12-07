@@ -10,7 +10,7 @@ import { createMemo, MEMO_LIMITS, memoInputSchema, parseMemoInput } from '@/lib/
 import { embedMemo } from '@/lib/memos/memo-embedding';
 import { runAiTask } from '@/lib/http/ai-budget-context';
 import { consumeBudget } from '@/lib/http/rate-limit';
-const instructions = '먼저 autolog_list로 이번 주 항목을 보고 같은 작업의 task_key를 재사용하세요. 제목은 결과 중심으로 2줄(60자) 이내로 요약하고 부가 설명(content)은 넣지 마세요(문서에 쓰이지 않음), 진행률은 쓰지 않으니 넣지 마세요. 커밋 접두어·파일 경로·비밀값·사람 이름은 넣지 마세요.';
+const instructions = '먼저 autolog_list로 이번 주 항목을 보고 같은 작업의 task_key를 재사용하세요. project에는 작업한 프로젝트명(예: 베스트라·MINTEQ·클리오, 40자 이내)을 넣고 주간업무는 프로젝트별로 묶이니 같은 프로젝트는 늘 같은 이름으로 쓰세요. 제목에는 프로젝트명을 넣지 말고 결과 중심으로 2줄(60자) 이내로 요약하고 부가 설명(content)은 넣지 마세요(문서에 쓰이지 않음), 진행률은 쓰지 않으니 넣지 마세요. 커밋 접두어·파일 경로·비밀값·사람 이름은 넣지 마세요.';
 // 응답 = 항목별 한국어 요약 + 구조 데이터(설계 §21 R6)
 async function result<T>(call: () => Promise<T>, summarize: (data: T) => string) {
   try {
@@ -25,7 +25,7 @@ export function registerAutologTools(server: McpServer, userId: string, client =
     inputSchema: z.object({ from: z.string().optional(), to: z.string().optional() }).strict() },
   args => result(() => listItems(userId, args), (items: AutologItem[]) => summarizeList(items)));
   server.registerTool('autolog_upsert', { title: '주간업무에 작업 올리기', description: instructions,
-    inputSchema: z.object({ date: z.string().optional(), task_key: z.string().min(1).max(200), title: z.string().min(1).max(60), content: z.string().max(300).optional(), progress: z.string().max(20).optional() }).strict() },
+    inputSchema: z.object({ date: z.string().optional(), task_key: z.string().min(1).max(200), title: z.string().min(1).max(60), content: z.string().max(300).optional(), progress: z.string().max(20).optional(), project: z.string().max(40).optional() }).strict() },
   args => result(() => upsertItem(userId, args, 'mcp', client), (r: ItemResult) => summarizeItemResult(r)));
   // 차주 할 일(12-07 기능 피드백 2) — 덮어쓰기라 앞 내용을 살리려면 먼저 읽어 합친 전체를 보낸다
   server.registerTool('autolog_next_week_get', { title: '주간업무 차주 할 일 읽기', description: '이번 주(또는 date 가 속한 주) 주간업무의 차주 할 일을 읽습니다.',

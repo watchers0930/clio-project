@@ -123,7 +123,8 @@ export function splitInputsContent(content: string): { content: string; inputVal
  * 서버만 정하는 입력값 키 — 양식명(__template_name)은 문서가 어떤 양식인지(결재 깊이·휴가 연결·서명 정책)를 정하므로
  * 사용자 편집(PATCH 본문 주석·REST 직접 수정)으로 바꾸지 못한다. DB 트리거 trg_protect_template_name(076)이 같은 규칙.
  */
-export const SERVER_OWNED_INPUT_KEYS = ['__template_name'] as const;
+// work_layout: 주간업무 금주 업무 표 모양(12-07 프로젝트별) — 새 문서 생성·자동기록 문서 확보 때 서버가 정하고, 고쳐 저장해도 유지
+export const SERVER_OWNED_INPUT_KEYS = ['__template_name', 'work_layout'] as const;
 
 /** prev에 키가 있으면 prev 값으로 덮고, 없으면 next에서 지운다(칸 비우기·새 키 추가 우회도 무효) */
 export function preserveServerOwnedInputs(prev: Record<string, string> | null, next: Record<string, string>): Record<string, string> {

@@ -20,6 +20,7 @@ export const WEEKLY_REPORT_OUTLINE = ['# 주간업무', '## 금주 업무', '## 
 export const WEEKLY_REPORT_TEMPLATE_HTML = `
 <style>
 @page{size:A4;margin:0;}
+@media print{html,body{margin:0!important;padding:0!important;}}
 .wr{position:relative;box-sizing:border-box;width:210mm;min-height:297mm;margin:0 auto;padding:20mm 22mm;background:#fff;color:#111;font-family:Batang,"AppleMyungjo","Nanum Myeongjo","Noto Serif KR",serif;letter-spacing:-0.3px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
 .wr *{box-sizing:border-box;}
 .wr .top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:9mm;}
@@ -41,6 +42,7 @@ export const WEEKLY_REPORT_TEMPLATE_HTML = `
 .wr table.grid td{vertical-align:top;height:9mm;}
 .wr table.grid td.center{text-align:center;vertical-align:middle;}
 .wr col.c-date{width:14%;}.wr col.c-content{width:56%;}.wr col.c-content-wide{width:68%;}.wr col.c-progress{width:12%;}.wr col.c-note{width:18%;}
+.wr col.c-project{width:18%;}.wr col.c-content-p{width:52%;}.wr col.c-content-p-wide{width:64%;}.wr td.project{font-weight:700;text-align:center;word-break:keep-all;}
 .wr .next-week{margin-top:6mm;border:1px solid #222;}
 .wr .next-week .nw-title{background:#f5f5f5;font-weight:700;font-size:3.7mm;padding:2mm 3mm;border-bottom:1px solid #222;}
 .wr .next-week .nw-body{min-height:32mm;padding:3mm;font-size:3.5mm;line-height:1.75;white-space:pre-wrap;word-break:keep-all;}

@@ -35,7 +35,7 @@ const ITEM_STATE: Partial<Record<AutologItem['sync_status'], string>> = {
 
 function itemLine(i: AutologItem) {
   const state = i.sync_status === 'applied' ? '반영됨' : ITEM_STATE[i.sync_status] ?? i.sync_status;
-  return `- ${i.work_date} [${i.task_key}] ${i.title}${i.progress ? ` (${i.progress})` : ''} — ${state}`;
+  return `- ${i.work_date} [${i.task_key}]${i.project ? ` <${i.project}>` : ''} ${i.title}${i.progress ? ` (${i.progress})` : ''} — ${state}`;
 }
 
 export function summarizeItemResult(result: ItemResult): string {

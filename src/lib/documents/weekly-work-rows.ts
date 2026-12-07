@@ -4,6 +4,8 @@
  */
 export interface WorkRow {
   date: string;
+  /** 프로젝트명(12-07 프로젝트별 주간업무) — 프로젝트 표 문서에서 첫 칸. 날짜는 정렬·자동기록용으로 데이터에만 남는다 */
+  project?: string;
   content: string;
   progress: string;
   note: string;
@@ -32,7 +34,9 @@ export function parseWorkRows(value: string): { ok: true; rows: WorkRow[] } | { 
       return { ok: false };
     }
     // 표식은 형식이 맞을 때만 유지 — 편집·저장을 거쳐도 자동 행 식별이 끊기지 않게
+    if (r.project !== undefined && typeof r.project !== 'string') return { ok: false };
     rows.push({ date: r.date, content: r.content, progress: r.progress, note: r.note,
+      ...(typeof r.project === 'string' ? { project: r.project } : {}),
       ...(typeof r.auto === 'string' && AUTO_MARK.test(r.auto) ? { auto: r.auto } : {}) });
   }
   return { ok: true, rows };
@@ -111,3 +115,50 @@ export function collapseRepeatedDates<T extends { date?: string }>(rows: T[]): T
 export function workRowsHaveProgress(rows: Array<{ progress?: string }>): boolean {
   return rows.some((row) => typeof row.progress === 'string' && row.progress.trim() !== '');
 }
+
+/**
+ * 금주 업무 표 모양(12-07 대장 '프로젝트별 주간업무') — 문서 입력값 work_layout.
+ * 'project' = 프로젝트별(새 문서), 그 밖(없음) = 날짜별(이전 문서·결재 문서 모양 보존). 화면·PDF·DOCX·미리보기·편집기 공통.
+ */
+export const WORK_LAYOUT_KEY = 'work_layout';
+export type WorkLayout = 'project' | 'date';
+export const workLayoutOf = (inputs: Record<string, unknown> | null | undefined): WorkLayout =>
+  inputs?.[WORK_LAYOUT_KEY] === 'project' ? 'project' : 'date';
+
+/** 프로젝트명이 없는 작업을 모으는 이름(12-07 대장 결정) */
+export const OTHER_PROJECT = '기타';
+export const PROJECT_MAX = 40;
+
+export interface ProjectGroup {
+  project: string;
+  /** 그 프로젝트의 작업 내역(문서 줄 순서, 날짜는 붙이지 않음 — 12-07 대장 결정) */
+  contents: string[];
+  /** 프로젝트당 하나 — 그 프로젝트 줄 중 처음 적힌 값(12-07 대장 결정) */
+  progress: string;
+  note: string;
+}
+
+/** 줄들을 프로젝트별로 묶는다 — 프로젝트는 처음 나온 순서, 빈 줄은 뺀다. 프로젝트명이 비면 '기타' */
+export function groupRowsByProject(rows: WorkRow[]): ProjectGroup[] {
+  const groups: ProjectGroup[] = [];
+  const byName = new Map<string, ProjectGroup>();
+  for (const row of rows) {
+    const content = row.content.trim();
+    const progress = row.progress.trim();
+    const note = row.note.replace(NOTE_AUTO_MARK, '').trim();
+    const project = (row.project ?? '').trim();
+    if (!content && !progress && !note && !project) continue;
+    const name = project || OTHER_PROJECT;
+    let group = byName.get(name);
+    if (!group) {
+      group = { project: name, contents: [], progress: '', note: '' };
+      byName.set(name, group);
+      groups.push(group);
+    }
+    if (content) group.contents.push(content);
+    if (!group.progress && progress) group.progress = progress;
+    if (!group.note && note) group.note = note;
+  }
+  return groups;
+}
+

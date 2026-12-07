@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { ApiError } from '@/lib/http/api-error';
 export const autologAdmin = (): SupabaseClient => createAdminSupabaseClient();
-export const ITEM_COLUMNS = 'id,user_id,work_date,task_key,title,content,progress,source,client,sync_status,pending_reason,notified_at,created_at,updated_at';
+export const ITEM_COLUMNS = 'id,user_id,work_date,task_key,title,content,progress,project,source,client,sync_status,pending_reason,notified_at,created_at,updated_at';
 export const WEEK_COLUMNS = 'user_id,week_start,document_id,automatic_document_id,document_created_at,period_written,report_date_written,rows_hash,embedded_at';
 export function dbCheck(error: { code?: string; message?: string } | null) {
   if (!error) return;

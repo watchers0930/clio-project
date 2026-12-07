@@ -6,6 +6,7 @@ import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
 import { LeaveEmployeePicker } from '@/components/documents/LeaveEmployeePicker';
 import { EmploymentCertAutofill, type SelfProfile } from '@/components/documents/EmploymentCertAutofill';
 import { WeeklyWorkRowsEditor } from '@/components/documents/WeeklyWorkRowsEditor';
+import { workLayoutOf } from '@/lib/documents/weekly-work-rows';
 import { QuoteItemsEditor } from '@/components/documents/QuoteItemsEditor';
 import { MeetingContentInput } from '@/components/documents/MeetingContentInput';
 import { TemplateFieldInput } from '@/components/documents/TemplateFieldInput';
@@ -193,6 +194,8 @@ export function DocumentInputFields({
         {isWeeklyReport && (
           <div style={{ marginTop: 12 }}>
             <WeeklyWorkRowsEditor
+              // 새 문서는 프로젝트별(서버가 work_layout 을 정함), 이미 있는 문서는 저장된 표 모양 그대로(12-07)
+              layout={mode === 'create' ? 'project' : workLayoutOf(documentInputs)}
               value={documentInputs.work_rows ?? ''}
               onChange={(json) => onSetDocumentInputs((prev) => ({ ...prev, work_rows: json }))}
             />

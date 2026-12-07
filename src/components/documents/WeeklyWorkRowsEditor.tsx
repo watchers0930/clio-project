@@ -2,11 +2,13 @@
 
 import { useMemo } from 'react';
 // 서버 PATCH 검증도 같은 파서를 쓰므로 lib에 둔다(work_rows 구조 계약 단일 출처)
-import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
+import { parseWorkRows, PROJECT_MAX, type WorkLayout } from '@/lib/documents/weekly-work-rows';
 import { AutoGrowTextarea } from '@/components/ui/auto-grow-textarea';
 
 export interface WorkRow {
   date: string;
+  /** 프로젝트별 문서(12-07)의 첫 칸 */
+  project?: string;
   content: string;
   progress: string;
   note: string;
@@ -14,7 +16,7 @@ export interface WorkRow {
 
 const EMPTY: WorkRow = { date: '', content: '', progress: '', note: '' };
 const isBlank = (r: WorkRow) =>
-  !r.date?.trim() && !r.content?.trim() && !r.progress?.trim() && !r.note?.trim();
+  !r.date?.trim() && !r.project?.trim() && !r.content?.trim() && !r.progress?.trim() && !r.note?.trim();
 
 /**
  * 주간업무 '금주 업무' 표의 동적 행 에디터.
@@ -26,7 +28,10 @@ const isBlank = (r: WorkRow) =>
 export function WeeklyWorkRowsEditor({
   value,
   onChange,
+  layout = 'date',
 }: {
+  /** 'project' = 프로젝트별 문서(첫 칸이 프로젝트, 출력은 프로젝트별로 묶임), 'date' = 이전 날짜별 문서 */
+  layout?: WorkLayout;
   value: string;
   onChange: (json: string) => void;
 }) {
@@ -85,7 +90,7 @@ export function WeeklyWorkRowsEditor({
       <div className="rounded-xl border border-border overflow-hidden">
         {/* 헤더 */}
         <div className={`grid ${gridCls} bg-surface-secondary text-xs font-medium text-foreground-secondary`}>
-          <div className="px-3 py-2">날짜</div>
+          <div className="px-3 py-2">{layout === 'project' ? '프로젝트' : '날짜'}</div>
           <div className="px-3 py-2">내용</div>
           <div className="px-3 py-2">진행율</div>
           <div className="px-3 py-2">비고</div>
@@ -97,7 +102,11 @@ export function WeeklyWorkRowsEditor({
           const isLast = index === editRows.length - 1;
           return (
             <div key={index} className={`grid ${gridCls} border-t border-border items-center`}>
-              <input className={cellCls} placeholder={isLast ? '예: 10/21 (화)' : ''} value={row.date} onChange={(e) => updateCell(index, 'date', e.target.value)} />
+              {layout === 'project' ? (
+                <input className={cellCls} maxLength={PROJECT_MAX} placeholder={isLast ? '예: 베스트라' : ''} value={row.project ?? ''} onChange={(e) => updateCell(index, 'project', e.target.value)} />
+              ) : (
+                <input className={cellCls} placeholder={isLast ? '예: 10/21 (화)' : ''} value={row.date} onChange={(e) => updateCell(index, 'date', e.target.value)} />
+              )}
               <AutoGrowTextarea singleLine className={growCls} style={growStyle} placeholder={isLast ? '업무 내용' : ''} value={row.content} onChange={(v) => updateCell(index, 'content', v)} />
               <input className={cellCls} placeholder={isLast ? '예: 50%' : ''} value={row.progress} onChange={(e) => updateCell(index, 'progress', e.target.value)} />
               <AutoGrowTextarea singleLine className={growCls} style={growStyle} placeholder={isLast ? '비고' : ''} value={row.note} onChange={(v) => updateCell(index, 'note', v)} />

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AutologItem, SyncStatus } from '@/types/autolog';
-import { AUTO_MARK, NOTE_AUTO_MARK as marker, keepUnseenAutoRows, type WorkRow } from '@/lib/documents/weekly-work-rows';
+import { AUTO_MARK, NOTE_AUTO_MARK as marker, keepUnseenAutoRows, PROJECT_MAX, type WorkRow } from '@/lib/documents/weekly-work-rows';
 import { dateLabel, legacyDateLabel } from './week';
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 export const rowHash = (r: Pick<WorkRow, 'content' | 'progress'>) => hash(`${r.content.normalize('NFC')}\0${r.progress.normalize('NFC')}`).slice(0, 4);
@@ -9,7 +9,8 @@ export const itemContent = (i: AutologItem) => i.title;
 // 표식 목록 = 숨은 칸(auto) + 옛 방식의 비고 표식. 옛 표식은 다음 반영 때 stamp 가 숨은 칸으로 옮긴다(12-01 대장 '비고는 넣지 마')
 const marks = (r: WorkRow) => [...(r.auto && AUTO_MARK.test(r.auto) ? [r.auto.split('.')] : []),
   ...[...r.note.matchAll(marker)].map(m => [m[1], m[2]])];
-const unmark = (row: WorkRow): WorkRow => ({ date: row.date, content: row.content, progress: row.progress, note: row.note.replace(marker, '').trimEnd() });
+// project 도 남긴다(12-07 프로젝트별) — 빠뜨리면 표식을 옮기거나 떼는 순간 프로젝트가 사라진다
+const unmark = (row: WorkRow): WorkRow => ({ date: row.date, ...(row.project !== undefined ? { project: row.project } : {}), content: row.content, progress: row.progress, note: row.note.replace(marker, '').trimEnd() });
 function stamp(row: WorkRow, id: string): WorkRow {
   return { ...unmark(row), auto: `${id.slice(0, 8)}.${rowHash(row)}` };
 }
@@ -52,7 +53,10 @@ export function mergeWeekRows(original: WorkRow[], items: AutologItem[], forceId
     const own = (r: WorkRow) => { const ms = marks(r); return ms.length === 1 && ms[0][0] === id8 ? ms[0] : undefined; };
     let index = rows.findIndex(r => own(r));
     // 진행율은 자동 행에 넣지 않는다(12-01 대장) — 예전에 저장된 진행률도 다음 반영 때 비운다
-    const desired: WorkRow = { date: dateLabel(item.work_date), content: itemContent(item), progress: '', note: '' };
+    // 프로젝트(086)는 항목 값 — 해시에 넣지 않는다(기존 표식 호환·사람이 고친 프로젝트는 아래에서 유지)
+    // 빈 프로젝트는 키를 넣지 않는다 — 기존 문서 줄 JSON 이 그대로여야 불필요한 반영(문서 쓰기)이 생기지 않는다
+    const itemProject = (item.project ?? '').trim().slice(0, PROJECT_MAX);
+    const desired: WorkRow = { date: dateLabel(item.work_date), ...(itemProject ? { project: itemProject } : {}), content: itemContent(item), progress: '', note: '' };
     if (index < 0) index = rows.findIndex(r => !marks(r).length && r.content === desired.content && r.progress === desired.progress);
     let status: SyncStatus = 'applied';
     if (item.sync_status === 'deleting') {
@@ -73,7 +77,9 @@ export function mergeWeekRows(original: WorkRow[], items: AutologItem[], forceId
       } else {
         // 날짜는 사람이 고쳤을 수 있어 유지하되, 예전 자동 표기 그대로면 새 표기로(같은 주에 두 표기가 섞이지 않게, 12-01 대장)
         const date = current.date === legacyDateLabel(item.work_date) ? desired.date : current.date;
-        rows[index] = stamp({ ...desired, date, note: current.note }, item.id);
+        // 프로젝트는 줄에 이미 있으면 유지(사람이 고쳤을 수 있음 — 날짜와 같은 규칙), 비어 있을 때만 항목 값으로
+        const project = current.project?.trim() ? current.project : desired.project;
+        rows[index] = stamp({ ...desired, date, ...(project !== undefined ? { project } : {}), note: current.note }, item.id);
       }
     } else if (forceIds.includes(item.id) || item.sync_status === 'pending') {
       let insert = 0;
@@ -91,5 +97,5 @@ export function mergeWeekRows(original: WorkRow[], items: AutologItem[], forceId
 export function rowsMarkdown(rows: WorkRow[]) {
   // 검색용 표 — 마크다운 링크·이미지 문법도 무력화(R24)
   const safe = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/([|[\]()])/g, '\\$1').replace(/[\r\n]+/g, ' ');
-  return '| 날짜 | 내용 | 진행률 | 비고 |\n| --- | --- | --- | --- |\n' + rows.map(r => `| ${[r.date, r.content, r.progress, r.note].map(safe).join(' | ')} |`).join('\n');
+  return '| 프로젝트 | 날짜 | 내용 | 진행률 | 비고 |\n| --- | --- | --- | --- | --- |\n' + rows.map(r => `| ${[r.project ?? '', r.date, r.content, r.progress, r.note].map(safe).join(' | ')} |`).join('\n');
 }

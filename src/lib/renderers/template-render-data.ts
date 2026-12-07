@@ -3,7 +3,7 @@ import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { formatSalaryAmount, formatPhoneNumber } from '@/lib/templates/standard-labor-contract';
 import { applyShareTransferDisplay } from '@/lib/templates/share-transfer';
 import { applyQuoteDisplay } from '@/lib/templates/quote';
-import { collapseRepeatedDates, workRowsHaveProgress } from '@/lib/documents/weekly-work-rows';
+import { collapseRepeatedDates, groupRowsByProject, workLayoutOf, workRowsHaveProgress, type WorkLayout } from '@/lib/documents/weekly-work-rows';
 
 export interface TemplateRenderSection {
   key: string;
@@ -114,23 +114,51 @@ function parseWorkRowsForRender(raw: string | undefined | null): Array<Record<st
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((row): row is Record<string, string> =>
       row !== null && typeof row === 'object' && !Array.isArray(row)
-      && ['date', 'content', 'progress', 'note'].every((key) => row[key] === undefined || typeof row[key] === 'string'))
-      .filter((r) => r.date || r.content || r.progress || r.note);
+      && ['date', 'content', 'progress', 'note', 'project'].every((key) => row[key] === undefined || typeof row[key] === 'string'))
+      .filter((r) => r.date || r.content || r.progress || r.note || r.project);
   } catch {
     return []; // 파싱 실패 시 빈 표로 처리
   }
 }
 
-/** 주간업무 표 머리(colgroup+thead) — 진행율이 있는 문서만 진행율 칸을 둔다(workRowsHaveProgress) */
-export function buildWorkRowsHeadHtml(raw: string | undefined | null): string {
+/** 렌더용 줄 → 프로젝트 묶음(공용 groupRowsByProject) */
+function projectGroupsForRender(raw: string | undefined | null) {
+  return groupRowsByProject(parseWorkRowsForRender(raw).map((r) => ({
+    date: r.date ?? '', content: r.content ?? '', progress: r.progress ?? '', note: r.note ?? '', project: r.project ?? '',
+  })));
+}
+
+/**
+ * 주간업무 표 머리(colgroup+thead) — 진행율이 있는 문서만 진행율 칸을 둔다(workRowsHaveProgress).
+ * layout 'project'(12-07 프로젝트별 주간업무): 첫 칸이 프로젝트, 같은 프로젝트는 한 줄로 묶는다
+ */
+export function buildWorkRowsHeadHtml(raw: string | undefined | null, layout: WorkLayout = 'date'): string {
+  if (layout === 'project') {
+    return projectGroupsForRender(raw).some((g) => g.progress)
+      ? '<colgroup><col class="c-project"/><col class="c-content-p"/><col class="c-progress"/><col class="c-note"/></colgroup>\n<thead><tr><th>프로젝트</th><th>내용</th><th>진행율</th><th>비고</th></tr></thead>'
+      : '<colgroup><col class="c-project"/><col class="c-content-p-wide"/><col class="c-note"/></colgroup>\n<thead><tr><th>프로젝트</th><th>내용</th><th>비고</th></tr></thead>';
+  }
   const progress = workRowsHaveProgress(parseWorkRowsForRender(raw));
   return progress
     ? '<colgroup><col class="c-date"/><col class="c-content"/><col class="c-progress"/><col class="c-note"/></colgroup>\n<thead><tr><th>날짜</th><th>내용</th><th>진행율</th><th>비고</th></tr></thead>'
     : '<colgroup><col class="c-date"/><col class="c-content-wide"/><col class="c-note"/></colgroup>\n<thead><tr><th>날짜</th><th>내용</th><th>비고</th></tr></thead>';
 }
 
-/** 주간업무 금주 업무 행(JSON 배열) → 표 tbody <tr> 조각. 입력이 없으면 빈 행 1개로 표 형태 유지. 같은 날짜는 첫 줄에만 */
-export function buildWorkRowsHtml(raw: string | undefined | null): string {
+/**
+ * 주간업무 금주 업무 행(JSON 배열) → 표 tbody <tr> 조각. 입력이 없으면 빈 행 1개로 표 형태 유지. 같은 날짜는 첫 줄에만.
+ * layout 'project': 프로젝트당 한 줄, 내용 칸에 그 프로젝트의 작업을 줄바꿈으로(2개 이상이면 '·'), 진행율·비고는 프로젝트당 하나
+ */
+export function buildWorkRowsHtml(raw: string | undefined | null, layout: WorkLayout = 'date'): string {
+  if (layout === 'project') {
+    const groups = projectGroupsForRender(raw);
+    const progressCol = groups.some((g) => g.progress);
+    if (groups.length === 0) return progressCol ? '<tr><td class="project">&nbsp;</td><td></td><td></td><td></td></tr>' : '<tr><td class="project">&nbsp;</td><td></td><td></td></tr>';
+    return groups.map((g) => {
+      const lines = g.contents.map((c) => escapeHtml(g.contents.length > 1 ? `· ${c}` : c)).join('<br/>');
+      return `<tr><td class="project">${escapeHtml(g.project)}</td><td>${lines}</td>` +
+        (progressCol ? `<td class="center">${escapeHtml(g.progress)}</td>` : '') + `<td>${escapeHtml(g.note)}</td></tr>`;
+    }).join('\n');
+  }
   const rows = parseWorkRowsForRender(raw);
   const progress = workRowsHaveProgress(rows);
   const cells = collapseRepeatedDates(rows).map((r) =>
@@ -214,8 +242,9 @@ export function buildTemplateRenderData(params: {
 
   // 주간업무: 금주 업무 행(work_rows JSON 배열) → 표 tbody <tr> 조각(work_rows_html)
   if (Object.prototype.hasOwnProperty.call(replacements, 'work_rows')) {
-    replacements.work_rows_html = buildWorkRowsHtml(replacements.work_rows);
-    replacements.work_rows_head_html = buildWorkRowsHeadHtml(replacements.work_rows);
+    const layout = workLayoutOf(replacements);
+    replacements.work_rows_html = buildWorkRowsHtml(replacements.work_rows, layout);
+    replacements.work_rows_head_html = buildWorkRowsHeadHtml(replacements.work_rows, layout);
   }
 
   // 표준근로계약서: 정규직이 아닐 때만 계약기간 표시 문자열 구성

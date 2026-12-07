@@ -37,7 +37,8 @@ export async function syncWeek(userId: string, start: string, forceIds: string[]
     const created = documentCreatedAt(first);
     profile ??= await userProfile(admin, userId);
     // report_title 은 필수 입력값 — 없으면 사용자가 입력값을 고칠 때 저장이 막힌다(R16)
-    const inputs = { ...profile, __template_name: '주간업무', report_title: '주간업무', work_rows: '[]', report_period: weekPeriod(start, dates), report_date: last };
+    // 새로 만드는 주간 문서는 프로젝트별 표(12-07 대장, work_layout — 서버 소유 키)
+    const inputs = { ...profile, __template_name: '주간업무', report_title: '주간업무', work_layout: 'project', work_rows: '[]', report_period: weekPeriod(start, dates), report_date: last };
     const ensured = await admin.rpc('autolog_ensure_week_document', { p_user: userId, p_week_start: start,
       p_title: `주간업무 (${todayKst(new Date(created))})`, p_content: '', p_input_values: inputs, p_created_at: created });
     dbCheck(ensured.error);
