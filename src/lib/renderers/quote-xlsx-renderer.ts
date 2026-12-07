@@ -158,9 +158,13 @@ export async function renderQuoteXlsx(params: {
   workbook.created = new Date();
   // Excel 은 열 때 수식을 다시 계산(저장 결과와 같아야 정상)
   workbook.calcProperties.fullCalcOnLoad = true;
-  const ws = workbook.addWorksheet('견적서');
-  // H 는 대표자 이름·(인)·직인이 한 줄에 들어가게 16
-  ws.columns = [5, 24, 14, 8, 13, 14, 12, 16].map((width) => ({ width }));
+  // 눈금선은 끈다 — 보이는 선은 양식이 그린 테두리·구분선뿐(PDF 와 같은 모양)
+  const ws = workbook.addWorksheet('견적서', { views: [{ showGridLines: false }] });
+  // F(상호)·H(대표자·종목)는 넓혀 두 줄 안에 들어가게 — 상단 6행을 같은 높이로 맞출 때 높이가 덜 커진다
+  const WIDTHS = [5, 24, 14, 8, 13, 16, 12, 20];
+  ws.columns = WIDTHS.map((width) => ({ width }));
+  /** 글이 쓰는 폭(들여쓰기 1 ≈ 2 단위 제외) */
+  const usable = (...cols: number[]) => cols.reduce((sum, c) => sum + WIDTHS[c], 0) - 2;
 
   // 제목
   put(ws, 'A1:H1', '견 적 서', { bold: true, size: 20, align: 'center' });
@@ -190,26 +194,39 @@ export async function renderQuoteXlsx(params: {
   label('E6', '업태'); value('F6', v.business_type ?? ''); label('G6', '종목'); value('H6', v.business_item ?? '');
   label('E7', '담당자'); value('F7', v.author ?? ''); label('G7', '연락처'); value('H7', v.company_phone_display ?? '');
   label('E8', '이메일'); value('F8:H8', v.company_email ?? '');
-  for (let r = 3; r <= 8; r++) ws.getRow(r).height = 22;
-  ws.getRow(4).height = 40; // 직인 자리
-  // 주소 F:H 폭 40, 업태·종목은 각 칸 폭 14 — 둘 중 긴 쪽에 맞춘다
-  fitHeight(ws, 5, v.company_address ?? '', 38, 22);
-  fitHeight(ws, 6, (v.business_type ?? '').length > (v.business_item ?? '').length ? v.business_type ?? '' : v.business_item ?? '', 12, 22);
+
+  // 상단 3~8행은 같은 높이 — 왼쪽 견적 정보가 오른쪽 공급자 표의 제각각 높이를 따라가지 않게(12-07 대장 지시).
+  // 높이 = 이 6행 칸 중 가장 많은 줄(최소 2줄 높이 — 직인 자리), 왼쪽은 행마다 구분선
+  const topLines = Math.min(MAX_ROW_LINES, Math.max(
+    2,
+    ...left.map(([text, style]) => wrapLines(text, Math.floor(usable(0, 1, 2) * 10 / (style.size ?? 10))).length),
+    ...[[v.business_registration_no, usable(5, 6, 7)], [v.supplier_name, usable(5)], [v.company_address, usable(5, 6, 7)],
+      [v.business_type, usable(5)], [v.business_item, usable(7)], [v.author, usable(5)], [v.company_phone_display, usable(7)],
+      [v.company_email, usable(5, 6, 7)]].map(([text, width]) => wrapLines(String(text ?? ''), Number(width)).length),
+  ));
+  const topHeight = topLines * LINE_PT + 8;
+  const SEP: Partial<Borders>['bottom'] = { style: 'thin', color: { argb: 'FFBFBFBF' } };
+  for (let r = 3; r <= 8; r++) {
+    ws.getRow(r).height = topHeight;
+    for (let c = 1; c <= 3; c++) ws.getCell(r, c).border = { ...(r === 3 ? { top: SEP } : {}), bottom: SEP };
+  }
 
   const sealMime = params.sealBuffer ? detectImageMime(params.sealBuffer) : null;
   if (params.sealBuffer && (sealMime === 'image/png' || sealMime === 'image/jpeg')) {
     const imageId = workbook.addImage({ buffer: params.sealBuffer as unknown as ArrayBuffer, extension: sealMime === 'image/png' ? 'png' : 'jpeg' });
     // H4(0부터 셈: 열 7·행 3) 가운데 정렬 글의 '(인)' 위. 소수 열 위치(col: 7.5)는 exceljs 가 기본 열 너비로 환산해
     // 넓힌 열에서 왼쪽으로 쏠린다(12-07 실측) → EMU(1px=9525) 오프셋으로 직접 놓는다.
-    // 열 16자 ≈ 117px, 행 40pt ≈ 53px, 10pt 글자 폭 ≈ 표시 폭 1당 6.5px, '(인)' 폭 ≈ 21px
+    // 열 너비 1 ≈ 7px(+5), 행 1pt = 4/3px, 10pt 글자 폭 ≈ 표시 폭 1당 6.5px, '(인)' 폭 ≈ 21px
     const EMU = 9525;
-    const CELL_PX = 117;
+    const CELL_PX = WIDTHS[7] * 7 + 5;
+    const rowPx = Math.round(topHeight * 4 / 3);
+    const seal = Math.min(40, rowPx - 6);
     const textPx = displayWidth(repText) * 6.5;
     const inCenter = (CELL_PX + textPx) / 2 - 10.5;
-    const left = Math.min(CELL_PX - 40, Math.max(0, Math.round(inCenter - 20)));
+    const sealLeft = Math.min(CELL_PX - seal, Math.max(0, Math.round(inCenter - seal / 2)));
     ws.addImage(imageId, {
-      tl: { nativeCol: 7, nativeColOff: left * EMU, nativeRow: 3, nativeRowOff: 6 * EMU },
-      ext: { width: 40, height: 40 },
+      tl: { nativeCol: 7, nativeColOff: sealLeft * EMU, nativeRow: 3, nativeRowOff: Math.round((rowPx - seal) / 2) * EMU },
+      ext: { width: seal, height: seal },
     } as unknown as Parameters<Worksheet['addImage']>[1]);
   }
 
