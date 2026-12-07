@@ -1,5 +1,4 @@
 import { assertAiBudgetAvailable, runAiBudget } from '@/lib/http/ai-budget-context';
-import { uuid } from '@/lib/attendance/date';
 import { ApiError, errorResponse } from '@/lib/http/api-error';
 import { saveMarkdown } from './save-markdown';
 import { buildDocumentInputInstructions, VALID_FORMATS } from './form-overrides';
@@ -39,7 +38,7 @@ import { isPdfOnlyTemplateName } from '@/lib/templates/output-format-rules';
 import { isCompanyIssuedTemplateName, loadCompanySeal, pickSignatureSlotImage } from '@/lib/settings/company-seal';
 import { serverQuoteInputs } from '@/lib/documents/quote-number';
 import { builtinById } from '@/lib/templates/builtin-registry';
-import { parseGenerationInputs, validateGenerationInputs } from './validate-generation-inputs';
+import { parseGenerationBody, validateGenerationInputs } from './validate-generation-inputs';
 
 
 
@@ -48,28 +47,23 @@ export async function generateDocument(request: NextRequest) {
   if (mutation.error) return mutation.error;
   return runAiBudget({ admin: mutation.admin, actorId: mutation.userId, bucket: 'ai:generate', internal: false }, async () => {
   try {
-    const body = await request.json();
+    // 본문 전체 형태 검사(양식 id·지시사항·계약서 입력·입력값 등) — 양식 규칙 검사는 양식을 불러온 뒤(아래)
     const {
       templateId,
       sourceFileIds,
       instructions,
-      outputFormat = 'docx',
+      outputFormat,
       font,
       customStructure,
       contractFormData,
       parentId,
       originDocumentId: rawOriginDocumentId,
       originContext: rawOriginContext,
-      documentInputs: rawDocumentInputs,
-      aiAssist = false,
+      documentInputs,
+      aiAssist,
       aiAssistPrompt,
       referenceDocId,
-    } = body;
-
-    if (sourceFileIds !== undefined && (!Array.isArray(sourceFileIds) || sourceFileIds.some((id: unknown) => typeof id !== 'string' || !uuid(id))))
-      throw new ApiError('참조 파일 ID는 UUID 배열이어야 합니다.', 400);
-    // 입력값 형태(문자열 값 객체) — 양식 규칙 검사는 양식을 불러온 뒤(아래)
-    const documentInputs = parseGenerationInputs(rawDocumentInputs);
+    } = parseGenerationBody(await request.json());
 
     const theme = buildTheme(font);
 

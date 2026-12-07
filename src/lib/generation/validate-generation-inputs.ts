@@ -1,4 +1,5 @@
 import { ApiError } from '@/lib/http/api-error';
+import { uuid } from '@/lib/attendance/date';
 import { validateDocumentInputs, type InputValidationResult } from '@/lib/documents/input-validation';
 import { inputFormKindOfTemplateId } from '@/lib/documents/resolve-input-form';
 import { isContractTemplate } from '@/lib/contract-fields';
@@ -67,3 +68,66 @@ export function validateGenerationInputs(input: {
     invalidFields: result.invalidFields,
   };
 }
+
+/** 지시사항·문서 구조(긴 글) / AI 보강 지시 / 글꼴 이름 상한 — 입력값 긴 글 상한(50,000)과 같은 기준 */
+const MAX_TEXT = 50_000;
+const MAX_PROMPT = 5_000;
+const MAX_FONT = 50;
+const MAX_CONTRACT_KEYS = 200;
+const MAX_CONTRACT_VALUE = 10_000;
+const BUILTIN_ID = /^__builtin_[a-z0-9_]+__$/;
+
+const bad = (label: string) => new ApiError(`${label} 형식이 올바르지 않습니다.`, 400);
+
+function optionalText(value: unknown, max: number, label: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string' || value.length > max) throw bad(label);
+  return value;
+}
+
+/** 계약서 입력(contractFormData) — 문자열 값 객체만. 계약서 직접 치환·저장(instructions 에 JSON)으로 간다 */
+function parseContractFormData(raw: unknown): Record<string, string> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw bad('계약서 입력값');
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length > MAX_CONTRACT_KEYS) throw bad('계약서 입력값');
+  for (const [key, value] of entries) {
+    if (!key || key.length > MAX_KEY_LENGTH || typeof value !== 'string' || value.length > MAX_CONTRACT_VALUE) throw bad('계약서 입력값');
+  }
+  return Object.fromEntries(entries) as Record<string, string>;
+}
+
+/**
+ * 생성 요청 본문 전체의 형태 검사 — 입력값(documentInputs) 외 필드도 서버에서 검증한다(12-07 리뷰 L2).
+ * 문서 연결(parentId·originDocumentId·originContext)은 resolveDocumentLinks 가, 출력 형식은 VALID_FORMATS 가 따로 검사하므로 그대로 넘긴다.
+ */
+export function parseGenerationBody(body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('요청');
+  const b = body as Record<string, unknown>;
+  const templateId = optionalText(b.templateId, 100, '양식');
+  if (templateId && !uuid(templateId) && !BUILTIN_ID.test(templateId)) throw bad('양식');
+  const sourceFileIds = b.sourceFileIds;
+  if (sourceFileIds !== undefined && (!Array.isArray(sourceFileIds) || sourceFileIds.some((id) => typeof id !== 'string' || !uuid(id)))) {
+    throw new ApiError('참조 파일 ID는 UUID 배열이어야 합니다.', 400);
+  }
+  const referenceDocId = b.referenceDocId === undefined || b.referenceDocId === null ? undefined : b.referenceDocId;
+  if (referenceDocId !== undefined && !uuid(referenceDocId)) throw bad('참조 문서');
+  if (b.aiAssist !== undefined && typeof b.aiAssist !== 'boolean') throw bad('AI 보강');
+  return {
+    templateId,
+    sourceFileIds: sourceFileIds as string[] | undefined,
+    instructions: optionalText(b.instructions, MAX_TEXT, '추가 지시사항'),
+    customStructure: optionalText(b.customStructure, MAX_TEXT, '문서 구조'),
+    aiAssistPrompt: optionalText(b.aiAssistPrompt, MAX_PROMPT, 'AI 보강 지시'),
+    font: optionalText(b.font, MAX_FONT, '글꼴'),
+    outputFormat: b.outputFormat ?? 'docx',
+    aiAssist: b.aiAssist === true,
+    contractFormData: parseContractFormData(b.contractFormData),
+    referenceDocId: referenceDocId as string | undefined,
+    documentInputs: parseGenerationInputs(b.documentInputs),
+    parentId: b.parentId,
+    originDocumentId: b.originDocumentId,
+    originContext: b.originContext,
+  };
+}
+

@@ -85,3 +85,24 @@ test('참조파일 자동입력 금액(\'3,000,000원\')·숨은 칸 값도 생�
   assert.equal(validateGenerationInputs({ templateId: 'c', templateName: '사용자 양식', fields, values: { salary: '3,000,000원', kind: 'C', hidden_phone: '114' } }), null);
 });
 
+
+test('본문 전체: 정상 요청 통과, 필드 형태·길이 위반은 400', async () => {
+  const { parseGenerationBody } = await import('./validate-generation-inputs');
+  const ok = parseGenerationBody({
+    templateId: '__builtin_quote__', sourceFileIds: ['11111111-1111-4111-8111-111111111111'], instructions: '지시', outputFormat: 'pdf', font: '맑은 고딕',
+    documentInputs: { a: 'b' }, aiAssist: true, contractFormData: { signDate: '2026/12/07' }, referenceDocId: null,
+  });
+  assert.equal(ok.templateId, '__builtin_quote__');
+  assert.equal(ok.aiAssist, true);
+  assert.deepEqual(ok.contractFormData, { signDate: '2026/12/07' });
+  assert.equal(parseGenerationBody({ customStructure: '# 구조' }).outputFormat, 'docx');
+  assert.equal(parseGenerationBody({ templateId: '22222222-2222-4222-8222-222222222222' }).templateId, '22222222-2222-4222-8222-222222222222');
+  const bads: unknown[] = [
+    null, [], { templateId: 3 }, { templateId: 'x; drop' }, { instructions: 'x'.repeat(50_001) }, { customStructure: {} },
+    { aiAssistPrompt: 'x'.repeat(5_001) }, { font: 'f'.repeat(51) }, { aiAssist: 'yes' }, { contractFormData: { a: 1 } },
+    { contractFormData: [] }, { referenceDocId: 'not-uuid' }, { sourceFileIds: ['x'] }, { documentInputs: [] },
+  ];
+  for (const body of bads) {
+    assert.throws(() => parseGenerationBody(body), (e: unknown) => e instanceof ApiError && e.status === 400, JSON.stringify(body)?.slice(0, 60));
+  }
+});
