@@ -52,101 +52,107 @@ export const QUOTE_FIELDS: TemplateFieldDefinition[] = [
 export const QUOTE_OUTLINE = ['# 견적서', '## 견적 개요', '## 품목 및 금액', '## 견적 조건'].join('\n');
 
 /**
+ * 엑셀 출력(quote-xlsx-renderer)과 같은 모양 — 12-07 대장 지시 '엑셀을 기준으로 PDF를 바꿔'.
+ * 열 비율 = 엑셀 열 너비 [5, 24, 14, 8, 13, 16, 12, 20](합 112), 크기 = 엑셀 A4 한 쪽 폭 맞춤 축소율(약 0.84)을 반영한 mm.
+ * 상단 6행(왼쪽 견적 정보 + 공급자 표)은 한 격자에서 같은 높이(가장 긴 칸 기준, 엑셀과 같음).
  * 여백 원칙: 블록 간격은 padding 으로만 준다(margin 겹침·앱 전역 리셋 영향 배제).
- * 인쇄(PDF)는 @page 여백이 매 쪽 여백을 만들고, 화면 미리보기는 본문 padding 이 같은 여백을 낸다(품목이 많아 다음 쪽으로 넘어가도 유지).
+ * 글꼴: 운영 PDF 는 'Malgun Gothic' 이름으로 나눔고딕을 내장(korean-fonts.ts), 화면은 실제 맑은 고딕.
  */
 export const QUOTE_TEMPLATE_HTML = `
 <style>
-@page{size:A4;margin:18mm 18mm 16mm;}
+@page{size:A4;margin:15mm 13mm;}
 html,body{margin:0;padding:0;background:#fff;}
-.quote{box-sizing:border-box;width:210mm;margin:0 auto;padding:18mm 18mm 16mm;background:#fff;color:#111;font-family:Batang,"AppleMyungjo","Nanum Myeongjo","Noto Serif KR",serif;font-size:3.4mm;line-height:1.5;word-break:keep-all;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+.quote{box-sizing:border-box;width:210mm;margin:0 auto;padding:15mm 13mm;background:#fff;color:#000;font-family:"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo","Noto Sans KR",sans-serif;font-size:3mm;line-height:1.45;word-break:keep-all;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
 .quote *{box-sizing:border-box;margin:0;}
-.quote .title{padding:0 0 7mm;text-align:center;font-size:9mm;font-weight:700;letter-spacing:6mm;}
-.quote .head{display:grid;grid-template-columns:1fr 100mm;column-gap:5mm;padding:0 0 4mm;break-inside:avoid;page-break-inside:avoid;}
-.quote .left{display:flex;flex-direction:column;justify-content:space-between;}
-.quote .left .row{display:grid;grid-template-columns:18mm 1fr;padding:0 0 1.6mm;}
-.quote .left .k{color:#444;}
-.quote .to{padding:2mm 0 3mm;font-size:4.6mm;font-weight:700;}
-.quote .to strong{display:inline-block;min-width:52mm;padding:0 2mm 0.5mm;border-bottom:0.3mm solid #333;}
-.quote .contact{display:flex;flex-wrap:wrap;column-gap:3mm;}
-.quote .msg{padding:2mm 0 0;}
-.quote table{width:100%;border-collapse:collapse;table-layout:fixed;}
-.quote th,.quote td{border:0.3mm solid #444;padding:1.6mm 2mm;vertical-align:middle;}
-.quote th{background:#f1f3f5;font-weight:700;text-align:center;}
-.quote .sup .side{background:#f1f3f5;font-weight:700;text-align:center;line-height:1.9;}
-.quote .sup th{font-size:3.1mm;padding:1.6mm 1mm;}
-.quote .sup td{font-size:3.1mm;}
-.quote .sup td.multiline{white-space:pre-wrap;}
-.quote .sup td.nowrap{white-space:nowrap;}
-.quote .seal{position:relative;padding-right:15mm;}
-.quote .seal-text{position:absolute;right:3.5mm;top:50%;transform:translateY(-50%);color:#777;}
-.quote .seal-image{position:absolute;right:0.5mm;top:50%;z-index:2;width:14mm;height:14mm;object-fit:contain;transform:translateY(-50%);}
+.quote .title{display:flex;align-items:center;justify-content:center;height:12mm;font-size:6mm;font-weight:700;letter-spacing:1.5mm;}
+.quote .row-gap{height:4.5mm;}
+.quote .head{display:grid;grid-template-columns:43fr 8fr 13fr 16fr 12fr 20fr;grid-auto-rows:minmax(11.3mm,1fr);break-inside:avoid;page-break-inside:avoid;}
+.quote .head > div{display:flex;align-items:center;padding:0 2.2mm;overflow-wrap:anywhere;}
+.quote .l{border-bottom:0.25mm solid #bfbfbf;}
+.quote .l.first{border-top:0.25mm solid #bfbfbf;}
+.quote .l .k{display:inline-block;min-width:14mm;padding-right:2.5mm;}
+.quote .l.to{font-size:3.9mm;font-weight:700;}
+.quote .side{grid-column:2;grid-row:1 / 7;justify-content:center;text-align:center;font-weight:700;line-height:1.5;background:#f1f3f5;border:0.25mm solid #000;}
+.quote .h{justify-content:center;text-align:center;font-weight:700;background:#f1f3f5;}
+.quote .s{border-right:0.25mm solid #000;border-bottom:0.25mm solid #000;}
+.quote .s.top{border-top:0.25mm solid #000;}
+.quote .s.multiline{white-space:pre-wrap;}
+.quote .rep{justify-content:center;white-space:nowrap;}
+.quote .in{position:relative;display:inline-block;padding-left:3.5mm;}
+.quote .seal-image{position:absolute;left:calc(3.5mm + 2.3mm);top:50%;z-index:2;width:9mm;height:9mm;object-fit:contain;transform:translate(-50%,-50%);}
 .quote .seal-image[src=""],.quote .seal-image:not([src]){display:none;}
-.quote .total{display:grid;grid-template-columns:44mm 1fr;border:0.5mm solid #222;break-inside:avoid;page-break-inside:avoid;}
-.quote .total div{padding:3mm 4mm;}
-.quote .total .k{background:#f1f3f5;font-weight:700;text-align:center;border-right:0.3mm solid #444;}
-.quote .total .k span{display:block;font-weight:400;font-size:3mm;}
-.quote .total .v{display:flex;align-items:center;font-size:4.4mm;font-weight:700;letter-spacing:0.3mm;white-space:pre;}
-.quote .gap{padding:4mm 0 0;}
-.quote .items th,.quote .items td{font-size:3.2mm;}
-.quote .items td{height:8mm;}
+.quote .total{display:grid;grid-template-columns:43fr 69fr;min-height:10mm;break-inside:avoid;page-break-inside:avoid;}
+.quote .total div{display:flex;align-items:center;padding:1.5mm 2.2mm;border:0.25mm solid #000;}
+.quote .total .k{flex-direction:column;justify-content:center;text-align:center;font-weight:700;background:#f1f3f5;}
+.quote .total .v{border-left:0;font-size:3.6mm;font-weight:700;white-space:pre;}
+.quote table{width:100%;border-collapse:collapse;table-layout:fixed;}
+.quote th,.quote td{border:0.25mm solid #000;padding:0.8mm 2.2mm;vertical-align:middle;}
+.quote th{background:#f1f3f5;font-weight:700;text-align:center;}
+.quote .items thead th{height:7.1mm;}
+.quote .items td{height:6.6mm;overflow-wrap:anywhere;}
 .quote .items tr{break-inside:avoid;page-break-inside:avoid;}
 .quote .items .c{text-align:center;}
-.quote .items .r{text-align:right;font-size:3mm;overflow-wrap:anywhere;}
-.quote .items th,.quote .items td.r,.quote .items td.c{padding-left:1.2mm;padding-right:1.2mm;}
-.quote .items tfoot td{background:#fafbfc;font-weight:700;}
+.quote .items .r{text-align:right;}
+.quote .items tfoot td{height:7.1mm;font-weight:700;}
+.quote .items tfoot td.label{background:#f1f3f5;text-align:center;}
 .quote .cond{break-inside:avoid;page-break-inside:avoid;}
-.quote .cond th{width:26mm;}
-.quote .cond td{white-space:pre-wrap;}
-.quote .foot{padding:5mm 0 0;color:#555;font-size:3mm;text-align:center;}
+.quote .cond td{height:6.6mm;white-space:pre-wrap;}
+.quote .foot{padding:4.5mm 0 0;font-size:2.7mm;text-align:center;}
 @media print{
   html,body{margin:0!important;padding:0!important;}
   .quote{width:auto;padding:0;}
 }
 </style>
 <article class="quote">
-  <h1 class="title">견적서</h1>
+  <h1 class="title">견 적 서</h1>
+  <div class="row-gap"></div>
   <div class="head">
-    <div class="left">
-      <div>
-        <div class="row"><span class="k">견적번호</span><span>{{quote_no}}</span></div>
-        <div class="row"><span class="k">견적일자</span><span>{{quote_date_line}}</span></div>
-        <div class="row"><span class="k">건&nbsp;&nbsp;&nbsp;&nbsp;명</span><span>{{project_name}}</span></div>
-        <div class="to"><strong>{{recipient_name}}</strong> 귀하</div>
-        <div class="row"><span class="k">담당자</span><span class="contact"><span>{{recipient_contact_person}}</span><span>{{recipient_contact_display}}</span></span></div>
-      </div>
-      <div class="msg">아래와 같이 견적합니다.</div>
-    </div>
-    <table class="sup">
-      <colgroup><col style="width:7mm" /><col style="width:15mm" /><col style="width:32mm" /><col style="width:14mm" /><col /></colgroup>
-      <tbody>
-        <tr><td class="side" rowspan="6">공<br />급<br />자</td><th>등록번호</th><td colspan="3">{{business_registration_no}}</td></tr>
-        <tr><th>상호</th><td>{{supplier_name}}</td><th>대표자</th><td class="seal">{{representative_name}}<span class="seal-text">(인)</span><img class="seal-image" src="{{signature_image_src}}" alt="직인" /></td></tr>
-        <tr><th>주소</th><td colspan="3" class="multiline">{{company_address}}</td></tr>
-        <tr><th>업태</th><td>{{business_type}}</td><th>종목</th><td>{{business_item}}</td></tr>
-        <tr><th>담당자</th><td>{{author}}</td><th>연락처</th><td class="nowrap">{{company_phone_display}}</td></tr>
-        <tr><th>이메일</th><td colspan="3">{{company_email}}</td></tr>
-      </tbody>
-    </table>
+    <div class="l first" style="grid-column:1;grid-row:1"><span class="k">견적번호</span>{{quote_no}}</div>
+    <div class="l" style="grid-column:1;grid-row:2"><span class="k">견적일자</span>{{quote_date_line}}</div>
+    <div class="l" style="grid-column:1;grid-row:3"><span class="k">건&nbsp;&nbsp;&nbsp;&nbsp;명</span>{{project_name}}</div>
+    <div class="l to" style="grid-column:1;grid-row:4">{{recipient_name}}&nbsp;&nbsp;귀하</div>
+    <div class="l" style="grid-column:1;grid-row:5"><span class="k">담 당 자</span>{{recipient_contact_person}}&nbsp;&nbsp;{{recipient_contact_display}}</div>
+    <div class="l" style="grid-column:1;grid-row:6">아래와 같이 견적합니다.</div>
+    <div class="side">공<br />급<br />자</div>
+    <div class="s top h" style="grid-column:3;grid-row:1">등록번호</div>
+    <div class="s top" style="grid-column:4 / 7;grid-row:1">{{business_registration_no}}</div>
+    <div class="s h" style="grid-column:3;grid-row:2">상호</div>
+    <div class="s" style="grid-column:4;grid-row:2">{{supplier_name}}</div>
+    <div class="s h" style="grid-column:5;grid-row:2">대표자</div>
+    <div class="s rep" style="grid-column:6;grid-row:2">{{representative_name}}<span class="in">(인)<img class="seal-image" src="{{signature_image_src}}" alt="직인" /></span></div>
+    <div class="s h" style="grid-column:3;grid-row:3">주소</div>
+    <div class="s multiline" style="grid-column:4 / 7;grid-row:3">{{company_address}}</div>
+    <div class="s h" style="grid-column:3;grid-row:4">업태</div>
+    <div class="s" style="grid-column:4;grid-row:4">{{business_type}}</div>
+    <div class="s h" style="grid-column:5;grid-row:4">종목</div>
+    <div class="s" style="grid-column:6;grid-row:4">{{business_item}}</div>
+    <div class="s h" style="grid-column:3;grid-row:5">담당자</div>
+    <div class="s" style="grid-column:4;grid-row:5">{{author}}</div>
+    <div class="s h" style="grid-column:5;grid-row:5">연락처</div>
+    <div class="s" style="grid-column:6;grid-row:5;white-space:nowrap">{{company_phone_display}}</div>
+    <div class="s h" style="grid-column:3;grid-row:6">이메일</div>
+    <div class="s" style="grid-column:4 / 7;grid-row:6">{{company_email}}</div>
   </div>
 
+  <div class="row-gap"></div>
   <div class="total"><div class="k">합계금액<span>{{quote_total_note}}</span></div><div class="v">{{quote_total_korean}}</div></div>
 
-  <div class="gap"></div>
+  <div class="row-gap"></div>
   <table class="items">
-    <colgroup><col style="width:7mm" /><col /><col style="width:22mm" /><col style="width:12mm" /><col style="width:24mm" /><col style="width:28mm" /><col style="width:24mm" /><col style="width:14mm" /></colgroup>
+    <colgroup><col style="width:4.46%" /><col style="width:21.43%" /><col style="width:12.5%" /><col style="width:7.14%" /><col style="width:11.61%" /><col style="width:14.29%" /><col style="width:10.71%" /><col style="width:17.86%" /></colgroup>
     <thead><tr><th>No</th><th>품명</th><th>규격</th><th>수량</th><th>{{quote_price_head}}</th><th>공급가액</th><th>세액</th><th>비고</th></tr></thead>
     <tbody>
 {{quote_items_html}}
     </tbody>
     <tfoot>
-      <tr><td colspan="5" class="c">합 계</td><td class="r">{{quote_sum_supply}}</td><td class="r">{{quote_sum_tax}}</td><td></td></tr>
-      <tr><td colspan="5" class="c">총 액 (공급가액 + 세액)</td><td colspan="3" class="r">{{quote_sum_total}}</td></tr>
+      <tr><td colspan="5" class="label">합 계</td><td class="r">{{quote_sum_supply}}</td><td class="r">{{quote_sum_tax}}</td><td></td></tr>
+      <tr><td colspan="5" class="label">총 액 (공급가액 + 세액)</td><td colspan="3" class="r">{{quote_sum_total}}</td></tr>
     </tfoot>
   </table>
 
-  <div class="gap"></div>
+  <div class="row-gap"></div>
   <table class="cond">
+    <colgroup><col style="width:25.89%" /><col /></colgroup>
     <tbody>
       <tr><th>유효기간</th><td>{{valid_period}}</td></tr>
       <tr><th>납기</th><td>{{delivery_terms}}</td></tr>
@@ -194,7 +200,8 @@ export function applyQuoteDisplay(replacements: Record<string, string>) {
       + `<td class="r">${line.supply === null ? '' : won(line.supply)}</td><td class="r">${line.tax === null ? '' : won(line.tax)}</td>`
       + `<td>${escapeHtml(line.note)}</td></tr>`;
   });
-  while (cells.length < MIN_ITEM_ROWS) cells.push('<tr><td class="c"></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>');
+  // 빈 행에도 번호 — 엑셀 출력과 같은 모양
+  while (cells.length < MIN_ITEM_ROWS) cells.push(`<tr><td class="c">${cells.length + 1}</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`);
   replacements.quote_items_html = cells.join('\n');
 
   replacements.quote_price_head = vatMode === '포함' ? '단가(VAT포함)' : '단가';
