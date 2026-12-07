@@ -38,7 +38,6 @@ import { signatureBufferToDataUrl } from '@/lib/utils/signature-data-url';
 import { isPdfOnlyTemplateName } from '@/lib/templates/output-format-rules';
 import { isCompanyIssuedTemplateName, loadCompanySeal, pickSignatureSlotImage } from '@/lib/settings/company-seal';
 import { serverQuoteInputs } from '@/lib/documents/quote-number';
-import { kstDateStr } from '@/lib/utils/date-kst';
 
 
 
@@ -145,8 +144,8 @@ export async function generateDocument(request: NextRequest) {
     }
 
     const { todayStr, timeStr, reportNo, enrichedInstructions } = buildInstructionMeta(userName, userDept, instructions);
-    // 견적번호 자동채번 — 형식 거부를 모두 지난 뒤에 받아 거부된 요청이 번호를 쓰지 않게(빈칸일 때만)
-    const quoteOverrides = await serverQuoteInputs(templateName, documentInputs, Number(kstDateStr().slice(0, 4)));
+    // 견적번호 자동 부여(무작위 8-3-3) — 형식 거부를 모두 지난 뒤에(빈칸일 때만)
+    const quoteOverrides = await serverQuoteInputs(templateName, documentInputs);
     const storedInputs = { ...leaveInputs, ...quoteOverrides };
 
     // ── 계약서 직접 치환 경로 (AI 미사용) ──
