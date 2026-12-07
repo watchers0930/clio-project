@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 // 서버 PATCH 검증도 같은 파서를 쓰므로 lib에 둔다(work_rows 구조 계약 단일 출처)
-import { parseWorkRows, workRowsHaveProgress } from '@/lib/documents/weekly-work-rows';
+import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
 import { AutoGrowTextarea } from '@/components/ui/auto-grow-textarea';
 
 export interface WorkRow {
@@ -31,8 +31,6 @@ export function WeeklyWorkRowsEditor({
   onChange: (json: string) => void;
 }) {
   const parsed = useMemo(() => parseWorkRows(value), [value]);
-  // 진행율 칸 표시는 편집기를 연 시점에 고정 — 마지막 진행율을 지우고 다시 쓰는 중에 칸이 사라지지 않게(반증 검토 MED)
-  const [showProgress] = useState(() => parsed.ok && workRowsHaveProgress(parsed.rows));
 
   // 손상 데이터는 표로 편집하지 않는다(덮어쓰기·크래시 방지). 원문 유지 + 명시적 복구만 허용.
   if (!parsed.ok) {
@@ -60,7 +58,9 @@ export function WeeklyWorkRowsEditor({
 
   const rows = parsed.rows;
   // 진행율 칸은 진행율을 쓴 기존 문서에서만(표 렌더와 같은 규칙) — 새 문서는 진행율 없이(12-01 대장)
-  const gridCls = showProgress ? 'grid-cols-[1.1fr_4fr_0.9fr_1.3fr_auto]' : 'grid-cols-[1.1fr_4.9fr_1.3fr_auto]';
+  // 진행율 칸은 편집기에 늘 보인다 — 진행율이 적힌 줄이 있어야 칸이 보이던 규칙(12-01)으로 새 문서에선 진행율을 적을 길이 없었다(12-07 피드백).
+  // 출력 표(화면·PDF·DOCX)는 지금처럼 진행율이 적힌 줄이 있을 때만 그 칸을 그린다(workRowsHaveProgress)
+  const gridCls = 'grid-cols-[1.1fr_4fr_0.9fr_1.3fr_auto]';
   // 편집용: 저장된 행 + 항상 마지막에 빈 입력 행 1개.
   const editRows = [...rows, { ...EMPTY }];
 
@@ -87,7 +87,7 @@ export function WeeklyWorkRowsEditor({
         <div className={`grid ${gridCls} bg-surface-secondary text-xs font-medium text-foreground-secondary`}>
           <div className="px-3 py-2">날짜</div>
           <div className="px-3 py-2">내용</div>
-          {showProgress && <div className="px-3 py-2">진행율</div>}
+          <div className="px-3 py-2">진행율</div>
           <div className="px-3 py-2">비고</div>
           <div className="px-3 py-2" style={{ width: 36 }} />
         </div>
@@ -99,7 +99,7 @@ export function WeeklyWorkRowsEditor({
             <div key={index} className={`grid ${gridCls} border-t border-border items-center`}>
               <input className={cellCls} placeholder={isLast ? '예: 10/21 (화)' : ''} value={row.date} onChange={(e) => updateCell(index, 'date', e.target.value)} />
               <AutoGrowTextarea singleLine className={growCls} style={growStyle} placeholder={isLast ? '업무 내용' : ''} value={row.content} onChange={(v) => updateCell(index, 'content', v)} />
-              {showProgress && <input className={cellCls} placeholder={isLast ? '예: 50%' : ''} value={row.progress} onChange={(e) => updateCell(index, 'progress', e.target.value)} />}
+              <input className={cellCls} placeholder={isLast ? '예: 50%' : ''} value={row.progress} onChange={(e) => updateCell(index, 'progress', e.target.value)} />
               <AutoGrowTextarea singleLine className={growCls} style={growStyle} placeholder={isLast ? '비고' : ''} value={row.note} onChange={(v) => updateCell(index, 'note', v)} />
               {isLast ? (
                 <span style={{ width: 36 }} />
