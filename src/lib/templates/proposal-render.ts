@@ -1,12 +1,7 @@
+import { escapeHtml } from '@/lib/utils/sanitize';
 import { createProposalTemplateBundle } from '@/lib/templates/proposal';
 import { readDocumentInputs } from '@/lib/documents/embedded-inputs';
 
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
 
 function convertMarkdownTable(tableBlock: string): string {
   const rows = tableBlock.trim().split('\n').filter((r) => r.trim());

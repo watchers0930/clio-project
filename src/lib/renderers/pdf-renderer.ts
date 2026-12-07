@@ -4,6 +4,7 @@
  * 클라이언트에서 iframe + window.print() 또는 브라우저 PDF 저장으로 처리
  */
 
+import { escapeHtml } from '@/lib/utils/sanitize';
 import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { isBusinessPlanTemplateName } from '@/lib/templates/business-plan';
 import type { RenderOutput, CorporateTheme } from './types';
@@ -16,14 +17,6 @@ interface RenderPdfOptions {
   templateName?: string;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function markdownFragmentToHtml(md: string, options?: { indentByHeading?: boolean }): string {
   let html = stripFencedCode(md).trim();

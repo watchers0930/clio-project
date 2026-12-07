@@ -1,10 +1,7 @@
+import { escapeHtml } from '@/lib/utils/sanitize';
 import { appendSignatureHtml } from '@/lib/utils/inject-signature';
 // 빌트인 양식 미리보기는 다운로드와 같은 경로(download-render.renderFromContent + composeTemplateInputs)로 그린다(결정 D1)
 
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
 
 /** File based legacy preview rendering. No authentication or storage access here. */
 /* ── 한국어 순서 표현(첫째/둘째 등)이 문장 중간에 있으면 앞에 줄바꿈 삽입 ── */

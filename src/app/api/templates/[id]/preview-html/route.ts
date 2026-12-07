@@ -1,3 +1,4 @@
+import { escapeHtml } from '@/lib/utils/sanitize';
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRowStoragePath, filesBucket } from '@/lib/storage/files-bucket';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -5,9 +6,6 @@ import { getAuthUserId } from '@/lib/auth-helper';
 import { parseTemplateBundle } from '@/lib/templates/template-schema';
 import { renderTemplateFilePreviewHtml } from '@/lib/templates/template-file-preview';
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-}
 
 // 미리보기 응답은 sandbox CSP로 스크립트 실행을 차단한다(저장형 XSS 방어).
 const PREVIEW_HEADERS = {

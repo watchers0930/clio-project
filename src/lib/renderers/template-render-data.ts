@@ -1,3 +1,4 @@
+import { escapeHtml } from '@/lib/utils/sanitize';
 import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { formatSalaryAmount, formatPhoneNumber } from '@/lib/templates/standard-labor-contract';
 import { applyShareTransferDisplay } from '@/lib/templates/share-transfer';
@@ -93,13 +94,6 @@ function getSectionBodyFromInputs(sectionTitle: string, documentInputs?: Record<
   return '';
 }
 
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 function multilineToListItems(value: string) {
   return value

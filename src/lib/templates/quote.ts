@@ -1,3 +1,4 @@
+import { escapeHtml } from '@/lib/utils/sanitize';
 import type { TemplateBundle, TemplateFieldDefinition } from '@/lib/templates/template-schema';
 import { formatPhoneNumber, numberToKorean } from '@/lib/templates/standard-labor-contract';
 import { computeQuote, normalizeVatMode, parseQuoteItems, VAT_MODES } from '@/lib/documents/quote-items';
@@ -178,9 +179,6 @@ const BLANK_DATE_LINE = '            년        월        일';
 export const QUOTE_BLANK_TOTAL = '일금                              원정 (                    원)';
 const won = (n: number) => n.toLocaleString('en-US');
 
-function escapeHtml(value: string) {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
 
 /**
  * 견적서 표시값 — 미리보기(template-preview)와 생성·다운로드(template-render-data)가 같은 함수를 쓴다.
