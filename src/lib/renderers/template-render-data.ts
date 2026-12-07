@@ -196,10 +196,12 @@ export function buildTemplateRenderData(params: {
     // 입력 안내문(placeholder)은 값이 아니다 — 미입력 칸은 기본값만 쓰고 비워 둔다.
     // (안내문이 값으로 들어가면 연락처 하이픈 등 파생값이 예시 번호로 인쇄되고, DOCX 는 '예: ...'가 그대로 찍혔다)
     const fallbackValue = field.defaultValue || '';
-    const fieldValue = hasInputValue
-      ? (documentInputs?.[field.key] ?? '')
-      : (replacements[field.key] || fallbackValue);
-    replacements[field.key] = interpolateTemplateValue(fieldValue, replacements);
+    // {{키}} 치환은 양식 기본값에만 — 사용자가 쓴 '{{…}}' 글자는 그대로 둔다(예전엔 건명 '{{report_title}} 건'이
+    // '견적서 건'으로, 품목명 '{{abc}}'가 빈칸으로 바뀌었다. 12-07 운영 입력값 36건 중 '{{키}}' 포함 0건 확인 후 변경)
+    const usesDefault = !hasInputValue && !replacements[field.key];
+    replacements[field.key] = usesDefault
+      ? interpolateTemplateValue(fallbackValue, replacements)
+      : hasInputValue ? (documentInputs?.[field.key] ?? '') : replacements[field.key];
     if (field.type === 'date') {
       replacements[`${field.key}_ko`] = formatKoreanDate(replacements[field.key]);
     }
@@ -211,8 +213,8 @@ export function buildTemplateRenderData(params: {
       replacements[`${field.key}_display`] = selected.join(', ');
     }
     if (field.key.endsWith('_items')) {
-      const itemsValue = hasInputValue ? (documentInputs?.[field.key] ?? '') : fallbackValue;
-      replacements[`${field.key}_html`] = multilineToListItems(interpolateTemplateValue(itemsValue, replacements));
+      const itemsValue = hasInputValue ? (documentInputs?.[field.key] ?? '') : interpolateTemplateValue(fallbackValue, replacements);
+      replacements[`${field.key}_html`] = multilineToListItems(itemsValue);
     }
   }
 

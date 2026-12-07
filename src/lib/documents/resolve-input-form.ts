@@ -32,6 +32,12 @@ const EDITABLE_KIND: Partial<Record<BuiltinTemplateKey, InputFormKind>> = {
   'quote': 'quote',
 };
 
+/** 빌트인 양식 id → 편집 양식 종류(생성 API 검증용). 빌트인이 아니거나 편집 대상이 아니면 undefined */
+export function inputFormKindOfTemplateId(templateId: string | null | undefined): InputFormKind | undefined {
+  const builtin = BUILTIN_TEMPLATES.find((t) => t.id === templateId);
+  return builtin ? EDITABLE_KIND[builtin.key] : undefined;
+}
+
 export function resolveDocumentInputForm(input: {
   title: string;
   templateId?: string | null;

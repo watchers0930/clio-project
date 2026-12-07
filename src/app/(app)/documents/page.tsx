@@ -158,7 +158,7 @@ export default function DocumentsPage() {
           state.openDocModal(doc);
           state.resetModal();
         }}
-        onSetSelectedTemplate={state.setSelectedTemplate}
+        onSetSelectedTemplate={state.selectTemplate}
         onToggleFile={state.toggleFile}
         onClearSelectedFiles={() => state.setSelectedFiles(new Set())}
         onSetInstructions={state.setInstructions}

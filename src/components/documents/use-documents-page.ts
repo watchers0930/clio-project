@@ -26,6 +26,14 @@ export {
   FONT_OPTIONS,
 } from '@/components/documents/document-page-constants';
 
+const todayParts = () => {
+  const now = new Date();
+  return [String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')];
+};
+/** 새 문서 입력값 처음 상태 */
+const initialDocumentInputs = (): Record<string, string> => ({ report_title: '', subtitle: '', report_date: todayParts().join('-') });
+const initialContractFormData = (): Record<string, string> => ({ signDate: todayParts().join('/') });
+
 export function useDocumentsPage() {
   const toast = useToast();
   const router = useRouter();
@@ -255,13 +263,8 @@ export function useDocumentsPage() {
     setCustomStructure('');
     setAiAssistEnabled(false);
     setAiAssistPrompt('');
-    const now = new Date();
-    setDocumentInputs({
-      report_title: '',
-      subtitle: '',
-      report_date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
-    });
-    setContractFormData({ signDate: `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}` });
+    setDocumentInputs(initialDocumentInputs());
+    setContractFormData(initialContractFormData());
     setGenerating(false);
     setGeneratedDoc(null);
     setOutputFormat('docx');
@@ -287,6 +290,19 @@ export function useDocumentsPage() {
     setDocumentInputs,
     toast,
   });
+
+  // 사용자가 다른 양식을 고르면 입력값을 처음 상태로 — 이전 양식 값(같은 키의 문서 제목·남은 품목 등)이 새 문서에 섞이지 않게.
+  // 주소창 templateId·휴가 신청 연결은 setSelectedTemplate 을 직접 써서 미리 채운 값을 지키지 않는다
+  const selectTemplate = (id: string | null) => {
+    if (id !== selectedTemplate) {
+      setDocumentInputs(initialDocumentInputs());
+      setContractFormData(initialContractFormData());
+      setExtractedFieldKeys(new Set());
+      setDateErrors({});
+      resetDefaults();
+    }
+    setSelectedTemplate(id);
+  };
 
   const openCreateModal = () => { resetModal(); setShowModal(true); };
   // 버전 패널(useVersionPanel)이 이벤트 핸들러에서 최신 openCreateModal을 부르도록 렌더마다 갱신한다(HEAD와 동일 동작).
@@ -343,7 +359,7 @@ export function useDocumentsPage() {
 
   return {
     router, loading, docs, showModal, step, selectedTemplate, selectedFiles, instructions, customStructure, documentInputs, aiAssistEnabled, aiAssistPrompt, generating, generatedDoc, outputFormat, generatedDownloadUrl, generatedDownloadMeta, generatedOutline, contractFormData, dateErrors, fileSearch, fileDeptFilter, fileTypeFilter, uploadingLocalFiles, shareDocId, shareDocTitle, selectedDocIds, viewDoc, editContent, editTitle, saving, qualityCheckDocId, todoExtractOpen, todoExtractInitial, sttModalOpen, showViewerComments, versionPanelDocId, versionItems, versionLoading, confirmState, templates, sourceFiles, selectedFont, downloadFormat, downloadFormatOptions, isEdited, isDraft, originDocumentId, originContext, creationContextTitle, referenceDocId, referenceDocuments, extractingFields, extractedFieldKeys,
-    loadDocs, setShareDocId, setShareDocTitle, setTodoExtractOpen, setTodoExtractInitial, setSttModalOpen, setShowViewerComments, setQualityCheckDocId, setVersionPanelDocId, setStep, setSelectedTemplate, setSelectedFiles, setInstructions, setCustomStructure, setDocumentInputs, setAiAssistEnabled, setAiAssistPrompt, setOutputFormat, setContractFormData, setFileSearch, setFileDeptFilter, setFileTypeFilter, setEditContent, setEditTitle, setDownloadFormat, setSelectedFont, resetModal, openCreateModal, toggleFile, canNext, handleGenerate, handleDelete, handleBulkDelete, handleDeleteAll, toggleDocSelect, toggleSelectAll, openVersionPanel, openDocModal, handleSave, handleSaveInputs, handleComplete, handleRevertToDraft, handleDownload, handleVersionDownload, handleViewerDownload, handleDownloadAiContext, handleViewerClose, handleDownloadGeneratedFile, handleDateInput, closeConfirm, startReuseDocument, openSearchFromDocument, uploadLocalFiles, setReferenceDocId, extractFieldsFromSources,
+    loadDocs, selectTemplate, setShareDocId, setShareDocTitle, setTodoExtractOpen, setTodoExtractInitial, setSttModalOpen, setShowViewerComments, setQualityCheckDocId, setVersionPanelDocId, setStep, setSelectedTemplate, setSelectedFiles, setInstructions, setCustomStructure, setDocumentInputs, setAiAssistEnabled, setAiAssistPrompt, setOutputFormat, setContractFormData, setFileSearch, setFileDeptFilter, setFileTypeFilter, setEditContent, setEditTitle, setDownloadFormat, setSelectedFont, resetModal, openCreateModal, toggleFile, canNext, handleGenerate, handleDelete, handleBulkDelete, handleDeleteAll, toggleDocSelect, toggleSelectAll, openVersionPanel, openDocModal, handleSave, handleSaveInputs, handleComplete, handleRevertToDraft, handleDownload, handleVersionDownload, handleViewerDownload, handleDownloadAiContext, handleViewerClose, handleDownloadGeneratedFile, handleDateInput, closeConfirm, startReuseDocument, openSearchFromDocument, uploadLocalFiles, setReferenceDocId, extractFieldsFromSources,
     handleVersionNew,
   };
 }

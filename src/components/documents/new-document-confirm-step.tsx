@@ -1,6 +1,7 @@
 import { Spinner } from '@/components/ui';
 import type { DocumentItem, TemplateItem } from '@/components/documents/page-types';
 import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
+import { summarizeInputValue } from '@/lib/documents/input-summary';
 
 interface NewDocumentConfirmStepProps {
   selectedTemplate: string | null;
@@ -63,7 +64,7 @@ export function NewDocumentConfirmStep({
             <span className="text-foreground-secondary">기본 정보</span>
             <div className="mt-1 text-foreground space-y-1">
               {templateFields.filter((field) => documentInputs[field.key]).map((field) => (
-                <p key={field.key}>{field.label}: {documentInputs[field.key]}</p>
+                <p key={field.key}>{field.label}: {summarizeInputValue(field.key, documentInputs[field.key], documentInputs)}</p>
               ))}
             </div>
           </div>

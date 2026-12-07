@@ -1,5 +1,5 @@
 import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
-import type { ResolvedInputForm } from '@/lib/documents/resolve-input-form';
+import type { InputFormKind, ResolvedInputForm } from '@/lib/documents/resolve-input-form';
 import { parseWorkRows } from '@/lib/documents/weekly-work-rows';
 import { parseQuoteItems } from '@/lib/documents/quote-items';
 import { SERVER_OWNED_INPUT_KEYS } from '@/lib/documents/embedded-inputs';
@@ -61,7 +61,8 @@ function fieldRuleViolation(field: TemplateFieldDefinition, value: string): Inpu
  *   생략하면(또는 null) 모든 칸을 검사한다(새 입력값).
  */
 export function validateDocumentInputs(
-  form: ResolvedInputForm,
+  // kind 가 없으면(DB 사용자 양식·양식 파일 — 생성 API) 주간업무 표·견적 품목 구조 검사는 건너뛴다
+  form: Pick<ResolvedInputForm, 'fields'> & { kind?: InputFormKind },
   values: Record<string, string>,
   previous?: Record<string, string> | null,
 ): InputValidationResult {

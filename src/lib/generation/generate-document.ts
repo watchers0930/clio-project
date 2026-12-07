@@ -38,6 +38,7 @@ import { signatureBufferToDataUrl } from '@/lib/utils/signature-data-url';
 import { isPdfOnlyTemplateName } from '@/lib/templates/output-format-rules';
 import { isCompanyIssuedTemplateName, loadCompanySeal, pickSignatureSlotImage } from '@/lib/settings/company-seal';
 import { serverQuoteInputs } from '@/lib/documents/quote-number';
+import { parseGenerationInputs, validateGenerationInputs } from './validate-generation-inputs';
 
 
 
@@ -58,7 +59,7 @@ export async function generateDocument(request: NextRequest) {
       parentId,
       originDocumentId: rawOriginDocumentId,
       originContext: rawOriginContext,
-      documentInputs,
+      documentInputs: rawDocumentInputs,
       aiAssist = false,
       aiAssistPrompt,
       referenceDocId,
@@ -66,6 +67,8 @@ export async function generateDocument(request: NextRequest) {
 
     if (sourceFileIds !== undefined && (!Array.isArray(sourceFileIds) || sourceFileIds.some((id: unknown) => typeof id !== 'string' || !uuid(id))))
       throw new ApiError('참조 파일 ID는 UUID 배열이어야 합니다.', 400);
+    // 입력값 형태(문자열 값 객체) — 양식 규칙 검사는 양식을 불러온 뒤(아래)
+    const documentInputs = parseGenerationInputs(rawDocumentInputs);
 
     const theme = buildTheme(font);
 
@@ -104,14 +107,18 @@ export async function generateDocument(request: NextRequest) {
     const companyLogoContext = await loadCompanyLogoWatermarkContext();
     // 재직증명서 등 회사 발급 문서의 직인은 회사 공용 직인을 사용
     const companySealBuffer = await loadCompanySeal();
-    const sourceContext = await loadSourceChunks(supabase, sourceFileIds);
-    const { sourceChunks, sourceFileNames, sourceFileSummary, sourceFileCount } = sourceContext;
     const templateContext = await loadTemplateContext(supabase, templateId, customStructure, format);
     const { tmpl, templateBundle, templateName, templateFileText, templateBuffer, templateFileName } = templateContext;
     format = templateContext.format;
+    // 입력값 서버 검증 — 참조 파일 읽기(스캔 PDF 는 유료 OCR)·AI 호출 전에 거부. 사용자가 보낸 값만 본다
+    // (휴가 입사일 등 서버가 덮어쓰는 값은 서버 책임 — 그 값으로 필수 검사하면 화면에서 고칠 수 없는 400이 났다)
+    const inputsViolation = validateGenerationInputs({ templateId, templateName, fields: templateBundle?.fields, values: documentInputs });
+    if (inputsViolation) return NextResponse.json(inputsViolation, { status: 400 });
+    const sourceContext = await loadSourceChunks(supabase, sourceFileIds);
+    const { sourceChunks, sourceFileNames, sourceFileSummary, sourceFileCount } = sourceContext;
     const isProposalTemplate = isProposalTemplateName(templateName);
     const leaveOverrides = await serverLeaveInputs(authUserId,templateName,documentInputs);
-    const leaveInputs = {...(documentInputs ?? {}),...leaveOverrides};
+    const leaveInputs = {...documentInputs,...leaveOverrides};
 
     // 참조 제안서 콘텐츠 로드
     let referenceSections: Map<string, string> | null = null;
@@ -156,7 +163,7 @@ export async function generateDocument(request: NextRequest) {
 
     // AI 콘텐츠 생성 (포맷별 분기)
     const resolvedDocumentInputs = {
-      ...(typeof documentInputs === 'object' && documentInputs ? documentInputs : {}),
+      ...documentInputs,
       ...leaveOverrides,
       ...quoteOverrides,
       author: userName,
@@ -198,12 +205,13 @@ export async function generateDocument(request: NextRequest) {
     });
 
     const dateStr = todayStr;
-    const preferredTitle = typeof resolvedDocumentInputs.report_title === 'string' && resolvedDocumentInputs.report_title.trim()
-      ? resolvedDocumentInputs.report_title.trim()
+    // 제목은 사용자 입력값에서만 온다(휴가·견적 서버값은 제목을 덮어쓰지 않음)
+    const preferredTitle = documentInputs.report_title?.trim()
+      ? documentInputs.report_title.trim()
       : isWorklogTemplateName(templateName)
       ? getWorklogDocumentTitle(dateStr, templateName)
       : templateName;
-    const title = isWorklogTemplateName(templateName) && !resolvedDocumentInputs.report_title?.trim()
+    const title = isWorklogTemplateName(templateName) && !documentInputs.report_title?.trim()
       ? preferredTitle
       : `${preferredTitle} (${dateStr} 생성)`;
     generationResult.title = title;
