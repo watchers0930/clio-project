@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { ApiError } from '@/lib/http/api-error';
 import { deleteItem, listItems, upsertItem } from '@/lib/autolog/items-service';
+import { getNextWeekPlan, NEXT_WEEK_LIMIT, setNextWeekPlan, type NextWeekResult } from '@/lib/autolog/next-week';
 import type { AutologItem, ItemResult } from '@/types/autolog';
 import { summarizeItemResult, summarizeList } from '@/lib/autolog/result-text';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
@@ -26,6 +27,14 @@ export function registerAutologTools(server: McpServer, userId: string, client =
   server.registerTool('autolog_upsert', { title: '주간업무에 작업 올리기', description: instructions,
     inputSchema: z.object({ date: z.string().optional(), task_key: z.string().min(1).max(200), title: z.string().min(1).max(60), content: z.string().max(300).optional(), progress: z.string().max(20).optional() }).strict() },
   args => result(() => upsertItem(userId, args, 'mcp', client), (r: ItemResult) => summarizeItemResult(r)));
+  // 차주 할 일(12-07 기능 피드백 2) — 덮어쓰기라 앞 내용을 살리려면 먼저 읽어 합친 전체를 보낸다
+  server.registerTool('autolog_next_week_get', { title: '주간업무 차주 할 일 읽기', description: '이번 주(또는 date 가 속한 주) 주간업무의 차주 할 일을 읽습니다.',
+    inputSchema: z.object({ date: z.string().optional() }).strict() },
+  args => result(() => getNextWeekPlan(userId, args), (r: { plan: string; week_start: string }) => r.plan ? `차주 할 일(${r.week_start} 주):\n${r.plan}` : `차주 할 일이 비어 있습니다(${r.week_start} 주).`));
+  server.registerTool('autolog_next_week_set', { title: '주간업무 차주 할 일 쓰기',
+    description: `이번 주(또는 date 가 속한 주) 주간업무의 차주 할 일을 plan 내용으로 바꿉니다(덮어쓰기). 기존 내용을 살리려면 먼저 autolog_next_week_get 으로 읽어 합친 전체를 보내세요. 줄마다 할 일 하나, ${NEXT_WEEK_LIMIT}자 이내, 마크다운 기호·비밀값·사람 이름은 넣지 마세요. 결재 중·승인된 문서는 바꾸지 않습니다.`,
+    inputSchema: z.object({ date: z.string().optional(), plan: z.string().max(NEXT_WEEK_LIMIT * 2) }).strict() },
+  args => result(() => setNextWeekPlan(userId, args), (r: NextWeekResult) => r.message));
   server.registerTool('autolog_delete', { title: '주간업무 작업 삭제', description: '날짜와 목록의 task_key로 작업을 삭제합니다. 잠긴 문서에서는 삭제를 기다립니다.',
     inputSchema: z.object({ date: z.string(), task_key: z.string().min(1).max(200) }).strict() },
   args => result(() => deleteItem(userId, args), (r: ItemResult) => summarizeItemResult(r)));
@@ -48,4 +57,4 @@ export function registerMemoTools(server: McpServer, userId: string) {
     return memo;
   }, (m) => `메모를 저장했습니다: ${m.title}`));
 }
-export const serverInstructions = `${instructions} 메모 저장 요청에는 memo_create 를 쓰세요.`;
+export const serverInstructions = `${instructions} 차주 할 일은 autolog_next_week_get 으로 읽고 autolog_next_week_set 으로 씁니다. 메모 저장 요청에는 memo_create 를 쓰세요.`;
