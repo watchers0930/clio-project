@@ -205,7 +205,12 @@ export default function DocumentsPage() {
         onClose={() => state.setSttModalOpen(false)}
         onDocumentCreated={(docId) => {
           state.setSttModalOpen(false);
-          state.router.push(`/documents?openDoc=${encodeURIComponent(docId)}`);
+          // 같은 화면이라 ?openDoc= 로 보내면 처리되지 않았다(주소 값은 첫 진입 때 한 번만) — 목록을 다시 받아 바로 연다
+          // (댓글 반영 뒤 다시 열기와 같은 패턴. 주소를 바꾸지 않아 반복 이동 위험 없음, 12-07)
+          void state.loadDocs().then((list) => {
+            const created = list?.find((doc) => doc.id === docId);
+            if (created) state.openDocModal(created);
+          });
         }}
       />
 

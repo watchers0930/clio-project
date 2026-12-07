@@ -197,6 +197,10 @@ export function useDocumentsPage() {
         params.delete('openDoc');
         const nextQuery = params.toString();
         router.replace(nextQuery ? `/documents?${nextQuery}` : '/documents');
+      } else {
+        // 목록에 없는 문서(권한 밖·묶음의 최신 아님) — 이동 없이 안내만. 상세 화면으로 보내면 주소 직접 진입에서
+        // Next 가 옛 주소로 되돌려 상세↔목록 반복 이동이 났다(v7.120.1 되돌림). 이 효과는 화면당 한 번이라 반복 안 됨
+        toast.error('문서를 열 수 없습니다. 삭제됐거나 볼 권한이 없는 문서일 수 있습니다.');
       }
     }
 
@@ -209,7 +213,7 @@ export function useDocumentsPage() {
     }
 
     setInitializedFromQuery(true);
-  }, [initializedFromQuery, sourceFiles, sourceFilesLoaded, loading, docs, router, openDocModal]);
+  }, [initializedFromQuery, sourceFiles, sourceFilesLoaded, loading, docs, router, openDocModal, toast]);
 
   // 근태 '휴가원 작성' 진입(F02): 템플릿 ID 대신 templateName으로 들어오므로
   // 로드된 템플릿에서 이름으로 실제 ID를 찾아 선택하고, 신청 내용을 문서 입력에
