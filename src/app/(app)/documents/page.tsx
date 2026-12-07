@@ -10,6 +10,8 @@ import { DocumentsListSection } from '@/components/documents/documents-list-sect
 import { DocumentViewerModal } from '@/components/documents/document-viewer-modal';
 import { NewDocumentModal } from '@/components/documents/new-document-modal';
 import { ConfirmDialog } from '@/components/ui';
+import { OpenDocParam } from '@/components/documents/use-open-doc-param';
+import { Suspense } from 'react';
 import {
   FONT_OPTIONS,
   statusColor,
@@ -35,6 +37,10 @@ export default function DocumentsPage() {
 
   return (
     <div className="flex flex-col gap-5 pb-10">
+      {/* ?openDoc= 처리 — useSearchParams 를 쓰므로 Suspense 안에(Next 권장) */}
+      <Suspense fallback={null}>
+        <OpenDocParam docs={state.docs} loading={state.loading} loadDocs={state.loadDocs} openDocModal={state.openDocModal} />
+      </Suspense>
       <DocumentsPageHeader
         onOpenStt={() => state.setSttModalOpen(true)}
         onOpenCreate={state.openCreateModal}
