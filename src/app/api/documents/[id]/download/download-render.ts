@@ -8,6 +8,8 @@ import { applyApprovalSignatures } from '@/lib/approval/apply-signatures';
 import { renderDocx } from '@/lib/renderers/docx-renderer';
 import { renderHwpx } from '@/lib/renderers/hwpx-renderer';
 import { renderPdf } from '@/lib/renderers/pdf-renderer';
+import { renderQuoteXlsx } from '@/lib/renderers/quote-xlsx-renderer';
+import { isQuoteTemplateName } from '@/lib/templates/quote';
 import type { CorporateTheme } from '@/lib/renderers/types';
 import { DEFAULT_THEME } from '@/lib/renderers/types';
 import { appendSignatureHtml, injectSignatureDocx, injectSignatureHwpx } from '@/lib/utils/inject-signature';
@@ -238,6 +240,15 @@ export async function renderFromContent(ctx: DownloadRenderContext): Promise<Nex
       }
       break;
     case 'xlsx':
+      // 빌트인 견적서만 입력값으로 엑셀을 그린다(허용 판정은 output-format-rules). 그 밖은 아래 pptx 와 같이 저장 원본 전용
+      if (resolved.kind === 'builtin' && isQuoteTemplateName(resolved.name) && templateBundle) {
+        rendered = await renderQuoteXlsx({
+          content, title: doc.title, templateBundle, documentInputs: mergedDocumentInputs,
+          sealBuffer: isCompanyIssuedDocument ? ctx.companySealBuffer : null,
+        });
+        break;
+      }
+      return NextResponse.json({ error: '파일 변환 중 오류' }, { status: 500 });
     case 'pptx':
       // 재렌더 불가 포맷 — 계획은 저장 원본만 고르므로 여기 오면 원본을 못 읽은 것(다른 포맷 파일을 내주지 않는다, N-18)
       return NextResponse.json({ error: '파일 변환 중 오류' }, { status: 500 });

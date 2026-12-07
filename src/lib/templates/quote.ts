@@ -167,7 +167,8 @@ export function isQuoteTemplateName(templateName: string | null | undefined) {
 const MIN_ITEM_ROWS = 5;
 const BLANK_DATE_LINE = '            년        월        일';
 // '₩'·'￦'는 운영 PDF 내장 폰트(나눔명조·DejaVu 부분)에 없어 빈칸으로 찍힌다(12-03 실측) — 금액은 '원'으로 적는다
-const BLANK_TOTAL = '일금                              원정 (                    원)';
+/** 계산된 품목이 없을 때 손으로 쓸 합계금액 줄 — PDF·XLSX 공용 */
+export const QUOTE_BLANK_TOTAL = '일금                              원정 (                    원)';
 const won = (n: number) => n.toLocaleString('en-US');
 
 function escapeHtml(value: string) {
@@ -203,7 +204,7 @@ export function applyQuoteDisplay(replacements: Record<string, string>) {
   replacements.quote_sum_total = quote.hasAmount ? won(quote.total) : '';
   replacements.quote_total_korean = quote.hasAmount && quote.total > 0
     ? `일금 ${numberToKorean(quote.total)}원정 (${won(quote.total)}원)`
-    : quote.hasAmount ? '일금 영원정 (0원)' : BLANK_TOTAL;
+    : quote.hasAmount ? '일금 영원정 (0원)' : QUOTE_BLANK_TOTAL;
 
   replacements.quote_date_line = replacements.quote_date_ko || BLANK_DATE_LINE;
   // 숫자가 없으면(미입력 시 들어온 '숫자만 입력' 안내문 등) 빈칸

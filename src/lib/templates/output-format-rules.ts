@@ -40,6 +40,9 @@ export function allowedDownloadFormats(facts: DownloadFormatFacts): DownloadForm
   //      빌트인 이름만 보면 DB 템플릿으로 만든 같은 양식 문서가 DOCX 로 받아졌다
   if (isPdfOnlyTemplateName(facts.templateName)) return ['pdf'];
   if (facts.resolved.kind === 'builtin') {
+    // 2-2. 빌트인 견적서는 PDF(기본)와 엑셀 — 엑셀은 다운로드 때 최신 입력값으로 그린다(quote-xlsx-renderer, 12-07 대장 지시).
+    //      생성(새 문서)은 PDF 전용 그대로(isPdfOnlyTemplateName). DB 사용자 양식 '견적서'는 위 2-1 에서 PDF 전용
+    if (isQuoteTemplateName(facts.resolved.name)) return ['pdf', 'xlsx'];
     // 3. PDF 전용 빌트인
     if (isPdfOnlyTemplateName(facts.resolved.name)) return ['pdf'];
     // 4. 그 밖 빌트인 — HWPX는 번들 없이 본문만 렌더돼 양식이 사라지므로 제외(결정 D2)
