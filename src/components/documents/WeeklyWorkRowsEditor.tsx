@@ -57,7 +57,6 @@ export function WeeklyWorkRowsEditor({
   }
 
   const rows = parsed.rows;
-  // 진행율 칸은 진행율을 쓴 기존 문서에서만(표 렌더와 같은 규칙) — 새 문서는 진행율 없이(12-01 대장)
   // 진행율 칸은 편집기에 늘 보인다 — 진행율이 적힌 줄이 있어야 칸이 보이던 규칙(12-01)으로 새 문서에선 진행율을 적을 길이 없었다(12-07 피드백).
   // 출력 표(화면·PDF·DOCX)는 지금처럼 진행율이 적힌 줄이 있을 때만 그 칸을 그린다(workRowsHaveProgress)
   const gridCls = 'grid-cols-[1.1fr_4fr_0.9fr_1.3fr_auto]';
@@ -67,8 +66,9 @@ export function WeeklyWorkRowsEditor({
   // 완전히 빈 행은 제외하고 저장(렌더 측 buildWorkRowsHtml 필터와 일치).
   const commit = (next: WorkRow[]) => onChange(JSON.stringify(next.filter((r) => !isBlank(r))));
 
+  // 진행율에 공백만 넣으면 비운다 — 표에는 안 보이는데 자동 행의 '사람이 고침' 판정만 바뀌어 자동 갱신이 멈췄다(12-07 리뷰)
   const updateCell = (index: number, key: keyof WorkRow, v: string) =>
-    commit(editRows.map((r, i) => (i === index ? { ...r, [key]: v } : r)));
+    commit(editRows.map((r, i) => (i === index ? { ...r, [key]: key === 'progress' && !v.trim() ? '' : v } : r)));
   const removeRow = (index: number) => commit(editRows.filter((_, i) => i !== index));
 
   const cellCls =

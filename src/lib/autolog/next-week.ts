@@ -3,13 +3,12 @@ import { ApiError } from '@/lib/http/api-error';
 import { autologAdmin, dbCheck } from './db';
 import { checkWriteDate, dateSchema, parse } from './item-request';
 import { autologBudget } from './items-service';
-import { documentCreatedAt, todayKst, weekPeriod, weekStart } from './week';
-import { userProfile } from './user-profile';
+import { todayKst, weekStart } from './week';
 
 /**
  * 클리오 커넥터 — 이번 주 주간업무의 '차주 할 일'(next_week_plan) 읽기·쓰기(12-07 기능 피드백 2).
  * 쓰기는 DB 함수 autolog_set_next_week_plan(085)이 잠금·결재 상태·새 버전·'읽을 때 본 값'을 확인하고 이 키만 바꾼다.
- * 문서 확보는 금주 업무 반영(syncWeek)과 같은 autolog_ensure_week_document.
+ * 이 주의 반영 대상 문서(autolog_weeks.document_id)가 있을 때만 쓴다 — 새로 만들지 않는다.
  */
 export const NEXT_WEEK_LIMIT = 5000;
 
@@ -30,6 +29,7 @@ const STATE_MESSAGES: Record<string, string> = {
   dismissed: '삭제한 주간업무는 자동으로 다시 만들지 않습니다.',
   forbidden: '차주 할 일을 쓸 권한이 없습니다.',
   missing: '이번 주 주간업무를 찾지 못했습니다.',
+  no_document: '이번 주 주간업무가 아직 없습니다. 먼저 금주 업무를 올리거나 주간업무를 만들어 주세요.',
   too_long: `차주 할 일은 ${NEXT_WEEK_LIMIT}자 이하로 써 주세요.`,
   conflict: '다른 곳에서 동시에 고치고 있습니다. 잠시 후 다시 시도해 주세요.',
 };
@@ -56,38 +56,40 @@ export async function getNextWeekPlan(userId: string, raw: unknown): Promise<{ w
   const body = parse(nextWeekGetSchema, raw);
   const start = weekStart(body.date ?? todayKst());
   const admin = autologAdmin(); await autologBudget(userId, admin, 'read');
-  const week = await admin.from('autolog_weeks').select('document_id').eq('user_id', userId).eq('week_start', start).maybeSingle();
-  dbCheck(week.error);
-  const documentId = (week.data?.document_id as string | null | undefined) ?? null;
+  const documentId = await weekDocument(admin, userId, start);
   return { week_start: start, document_id: documentId, plan: documentId ? await readPlan(admin, userId, documentId) : '' };
 }
 
-/** 차주 할 일을 이 내용으로 바꾼다(덮어쓰기) — 앞 내용을 살리려면 get 으로 읽어 합친 전체를 보낸다 */
+/** 이 주의 반영 대상 문서 id — 없으면 null(새로 만들지 않는다) */
+async function weekDocument(admin: ReturnType<typeof autologAdmin>, userId: string, start: string) {
+  const week = await admin.from('autolog_weeks').select('document_id').eq('user_id', userId).eq('week_start', start).maybeSingle();
+  dbCheck(week.error);
+  return (week.data?.document_id as string | null | undefined) ?? null;
+}
+
+/**
+ * 차주 할 일을 이 내용으로 바꾼다(덮어쓰기) — 앞 내용을 살리려면 get 으로 읽어 합친 전체를 보낸다.
+ * 이 주의 반영 대상 주간업무가 있을 때만 쓴다(문서를 새로 만들지 않음 — 항목 없는 주에 빈 주간업무가 생기지 않게, 12-07 리뷰).
+ */
 export async function setNextWeekPlan(userId: string, raw: unknown): Promise<NextWeekResult> {
+  const plan = (raw && typeof raw === 'object' ? (raw as Record<string, unknown>).plan : undefined);
+  if (typeof plan === 'string' && plan.trim().length > NEXT_WEEK_LIMIT) throw new ApiError(STATE_MESSAGES.too_long);
   const body = parse(nextWeekSetSchema, raw);
   const date = body.date ?? todayKst(); checkWriteDate(date);
   const start = weekStart(date);
   const admin = autologAdmin(); await autologBudget(userId, admin);
-  const profile = await userProfile(admin, userId);
-  const created = documentCreatedAt(date);
-  // 금주 업무 반영(syncWeek)과 같은 문서 확보 — report_title 은 필수 입력값(R16)
-  const inputs = { ...profile, __template_name: '주간업무', report_title: '주간업무', work_rows: '[]', report_period: weekPeriod(start, [date]), report_date: date };
-  const ensured = await admin.rpc('autolog_ensure_week_document', { p_user: userId, p_week_start: start,
-    p_title: `주간업무 (${todayKst(new Date(created))})`, p_content: '', p_input_values: inputs, p_created_at: created });
-  dbCheck(ensured.error);
-  const ensure = ensured.data?.[0] as { document_id: string | null; state: string } | undefined;
-  if (!ensure) throw new Error('autolog ensure returned no state');
-  if (!ensure.document_id) return { state: ensure.state, document_id: null, previous: '', message: STATE_MESSAGES[ensure.state] ?? '주간업무를 준비하지 못했습니다.' };
-
   for (let attempt = 0; attempt < 3; attempt++) {
-    const previous = await readPlan(admin, userId, ensure.document_id);
+    // 매 시도 다시 찾는다 — 반영 대상이 바뀌어 conflict 가 났으면 새 대상으로
+    const documentId = await weekDocument(admin, userId, start);
+    if (!documentId) return { state: 'no_document', document_id: null, previous: '', message: STATE_MESSAGES.no_document };
+    const previous = await readPlan(admin, userId, documentId);
     const { data, error } = await admin.rpc('autolog_set_next_week_plan', {
-      p_document: ensure.document_id, p_user: userId, p_week_start: start, p_expected: previous, p_plan: body.plan,
+      p_document: documentId, p_user: userId, p_week_start: start, p_expected: previous, p_plan: body.plan,
     });
     rpcCheck(error);
     const state = data as string;
     if (state === 'conflict' && attempt < 2) continue;
-    return { state, document_id: ensure.document_id, previous, message: STATE_MESSAGES[state] ?? '차주 할 일을 반영하지 못했습니다.' };
+    return { state, document_id: documentId, previous, message: STATE_MESSAGES[state] ?? '차주 할 일을 반영하지 못했습니다.' };
   }
-  return { state: 'conflict', document_id: ensure.document_id, previous: '', message: STATE_MESSAGES.conflict };
+  return { state: 'conflict', document_id: null, previous: '', message: STATE_MESSAGES.conflict };
 }

@@ -75,11 +75,14 @@ export function keepUnseenAutoRows(current: WorkRow[], submitted: WorkRow[], see
 }
 
 /** 자동기록이 함께 관리하는 칸 — 편집창을 열어 둔 사이 자동기록이 바꿀 수 있다 */
-export const WEEK_AUTO_FIELDS = ['report_period', 'report_date'] as const;
+// next_week_plan: 클리오 커넥터가 쓰는 차주 할 일(085) — 화면이 안 바꿨으면 DB 값 유지(편집 번호를 올리지 않고도 옛 화면이 덮어쓰지 않게)
+export const WEEK_AUTO_FIELDS = ['report_period', 'report_date', 'next_week_plan'] as const;
+/** 화면 기준값 상한 — 보고기간·작성일은 짧은 칸, 차주 할 일은 긴 글(입력값 긴 글 상한과 같음) */
+export const weekFieldMax = (key: string) => (key === 'next_week_plan' ? 50_000 : 200);
 export type WeekAutoFields = Partial<Record<(typeof WEEK_AUTO_FIELDS)[number], string>>;
 
 /**
- * 화면이 바꾸지 않은 보고기간·작성일은 DB 값을 유지한다(next 를 고쳐 돌려줌).
+ * 화면이 바꾸지 않은 보고기간·작성일·차주 할 일은 DB 값을 유지한다(next 를 고쳐 돌려줌).
  * 옛 화면 값이 그대로 저장되면 자동기록이 '사람이 고친 값'으로 보고 그 칸의 자동 갱신을 멈춘다.
  * base: 화면이 문서를 불러올 때의 값. 화면 값이 base 와 다르면 사용자가 고친 것이므로 그대로 둔다.
  */
@@ -102,8 +105,8 @@ export function collapseRepeatedDates<T extends { date?: string }>(rows: T[]): T
 }
 
 /**
- * 진행율 칸은 진행율이 적힌 줄이 하나라도 있는 문서에서만 보인다 — 새 문서는 진행율 없이, 진행율을 쓴 기존 문서(결재 포함)는 그대로(12-01 대장 A안).
- * 표(화면·PDF·HWP)와 편집기가 같은 규칙을 쓴다.
+ * 출력 표(화면·PDF·HWP)의 진행율 칸은 진행율이 적힌 줄이 하나라도 있는 문서에서만 보인다(12-01 대장 A안).
+ * 편집기는 진행율 칸을 늘 보인다 — 새 문서에서도 적을 수 있게(12-07 피드백).
  */
 export function workRowsHaveProgress(rows: Array<{ progress?: string }>): boolean {
   return rows.some((row) => typeof row.progress === 'string' && row.progress.trim() !== '');

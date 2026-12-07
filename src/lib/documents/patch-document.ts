@@ -1,6 +1,6 @@
 import { csrfFetch } from '@/hooks/csrf-client';
 import { splitInputsContent } from '@/lib/documents/embedded-inputs';
-import { autoRowIds, parseWorkRows, WEEK_AUTO_FIELDS, type WeekAutoFields } from '@/lib/documents/weekly-work-rows';
+import { autoRowIds, parseWorkRows, WEEK_AUTO_FIELDS, weekFieldMax, type WeekAutoFields } from '@/lib/documents/weekly-work-rows';
 
 export interface DocumentPatch {
   content?: string;
@@ -23,7 +23,7 @@ export function autoMarksOfContent(baseContent: string | null | undefined): stri
 export function weekFieldsOfContent(baseContent: string | null | undefined): WeekAutoFields {
   const inputs = splitInputsContent(baseContent ?? '').inputValues ?? {};
   const fields: WeekAutoFields = {};
-  for (const key of WEEK_AUTO_FIELDS) if (typeof inputs[key] === 'string' && inputs[key].length <= 200) fields[key] = inputs[key];
+  for (const key of WEEK_AUTO_FIELDS) if (typeof inputs[key] === 'string' && inputs[key].length <= weekFieldMax(key)) fields[key] = inputs[key];
   return fields;
 }
 

@@ -1,5 +1,5 @@
 import { isUserSettableStatus } from '@/lib/documents/document-status';
-import { BASE_AUTO_MARK, WEEK_AUTO_FIELDS, type WeekAutoFields } from '@/lib/documents/weekly-work-rows';
+import { BASE_AUTO_MARK, WEEK_AUTO_FIELDS, weekFieldMax, type WeekAutoFields } from '@/lib/documents/weekly-work-rows';
 import { isEditVersion } from '@/lib/documents/edit-version';
 
 /** Validate the existing PATCH contract without transforming or rewriting content. */
@@ -34,14 +34,14 @@ export function validateDocumentUpdate(body: unknown):
     }
     baseAutoMarks = marks as string[];
   }
-  // 화면이 불러올 때의 보고기간·작성일 — 화면이 바꾸지 않은 칸을 가려내는 기준
+  // 화면이 불러올 때의 보고기간·작성일·차주 할 일 — 화면이 바꾸지 않은 칸을 가려내는 기준
   let baseWeekFields: WeekAutoFields | undefined;
   if (Object.hasOwn(record, 'baseWeekFields')) {
     const raw = record.baseWeekFields;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'baseWeekFields 형식이 올바르지 않습니다.' };
     baseWeekFields = {};
     for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-      if (!(WEEK_AUTO_FIELDS as readonly string[]).includes(key) || typeof value !== 'string' || value.length > 200) {
+      if (!(WEEK_AUTO_FIELDS as readonly string[]).includes(key) || typeof value !== 'string' || value.length > weekFieldMax(key)) {
         return { ok: false, error: 'baseWeekFields 형식이 올바르지 않습니다.' };
       }
       baseWeekFields[key as (typeof WEEK_AUTO_FIELDS)[number]] = value;

@@ -5,7 +5,8 @@
 --   결재 승인·진행 중·새 버전이면 쓰지 않음, '읽을 때 본 값'과 같을 때만(동시 수정 덮어쓰기 방지).
 -- next_week_plan 키만 바꾼다(input_values || …) — 금주 업무 등 다른 입력값은 그대로.
 -- 본문(content)은 SET 하지 않는다: 059 트리거가 본문 주석으로 input_values 를 되돌린다(079 설계 R25).
--- edit_version 을 올린다: 편집창을 열어 둔 사람이 옛 화면으로 저장하면 082 충돌 안내(차주 할 일이 조용히 지워지지 않게).
+-- edit_version 은 올리지 않는다(082 설계: 자동기록은 번호를 안 올림 — 올리면 열어 둔 편집창의 저장이 매번 막힌다).
+--   대신 화면 저장(PATCH)이 '화면이 안 바꾼 차주 할 일은 DB 값 유지'(keepUnchangedWeekFields, WEEK_AUTO_FIELDS)로 지킨다.
 -- 권한: service role(서버)만. DROP 없음.
 --
 -- 되돌리기: drop function if exists public.autolog_set_next_week_plan(uuid,uuid,date,text,text);
@@ -33,9 +34,10 @@ begin
   if coalesce(d.input_values->>'next_week_plan','') is distinct from coalesce(p_expected,'') then return 'conflict'; end if;
   if char_length(p_plan)>5000 then return 'too_long'; end if;
   if coalesce(d.input_values->>'next_week_plan','') = p_plan then return 'unchanged'; end if;
-  update documents set input_values=coalesce(input_values,'{}')||jsonb_build_object('next_week_plan',p_plan),
-    edit_version=edit_version+1
+  update documents set input_values=coalesce(input_values,'{}')||jsonb_build_object('next_week_plan',p_plan)
     where id=p_document;
+  -- 검색 임베딩 등 '이 주 문서가 바뀜' 표시(079 apply_rows 와 같게)
+  update autolog_weeks set changed_at=clock_timestamp() where user_id=p_user and week_start=p_week_start;
   -- 사후 확인: 트리거 등으로 실제로 들어가지 않았으면 '반영됨'으로 거짓 보고하지 않고 되돌린다
   if (select input_values->>'next_week_plan' from documents where id=p_document) is distinct from p_plan then
     raise exception 'autolog_next_week_not_persisted';
