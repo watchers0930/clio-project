@@ -22,7 +22,10 @@ export function useDocumentsData() {
   /** 문서 목록을 다시 불러온다. 받은 목록을 돌려준다(실패면 null) — 호출부가 열린 문서를 새 값으로 바꿀 때 쓴다 */
   const loadDocs = useCallback(async (): Promise<Document[] | null> => {
     try {
-      const res = await fetch('/api/documents');
+      // 문서 화면은 만들고·지우고·고치는 곳이라 늘 최신 목록 — API 의 브라우저 캐시(private, max-age=30)를 쓰면
+      // 방금 만든 회의록이 목록에 없어 바로 열리지 않고, 다른 화면에서 지운 문서가 30초간 다시 보였다(12-07 운영 실측).
+      // 읽기만 하는 회의록·파일 화면은 캐시를 그대로 쓴다
+      const res = await fetch('/api/documents', { cache: 'no-store' });
       if (!res.ok) return null;
       const data = await res.json();
       const list: Document[] = data.documents ?? [];
