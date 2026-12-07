@@ -277,9 +277,16 @@ export function DocumentViewerModal({
                           편집한 내용은 <strong>초안 저장</strong> 후 레이아웃 보기에 반영됩니다.
                         </p>
                       )}
+                      {/* 빌트인 양식은 레이아웃·PDF·DOCX 를 입력값으로만 그려 원문(본문)을 고쳐도 반영되지 않는다(8종 실측, 12-07 피드백 4) → 읽기 전용 */}
+                      {isBuiltinForm && (
+                        <p className="rounded-lg bg-primary-tint px-3 py-2 text-xs text-foreground-secondary">
+                          이 양식은 입력값으로 문서를 만듭니다. 내용을 고치려면 <strong>입력값 편집</strong>을 사용하세요. 원문은 참고용으로만 보입니다.
+                        </p>
+                      )}
                       <textarea
                         value={editDisplayContent}
                         onChange={(e) => handleEditContentChange(e.target.value)}
+                        readOnly={isBuiltinForm}
                         className="w-full h-full min-h-[360px] text-sm text-foreground leading-relaxed bg-transparent resize-none focus:outline-none font-mono"
                         placeholder="문서 내용을 편집하세요..."
                       />
