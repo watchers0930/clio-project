@@ -4,6 +4,16 @@ const fs = require('fs');
 const os = require('os');
 
 const CLIO_URL = 'https://clioai.vercel.app';
+const CLIO_ORIGIN = new URL(CLIO_URL).origin;
+
+/** 클리오 출처인지 — 앞부분 일치(startsWith)는 'https://clioai.vercel.app.evil.com' 도 통과시켜 출처(origin)로 비교한다 */
+function isClioUrl(url) {
+  try {
+    return new URL(url).origin === CLIO_ORIGIN;
+  } catch {
+    return false;
+  }
+}
 const HEARTBEAT_INTERVAL_MS = 180_000; // 3분 (설계서 §4.1) — main이 타이머 소유자, renderer가 실제 HTTP 수행
 
 let mainWindow = null;
@@ -23,18 +33,19 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // PDF 내장 뷰어 — 웹이 PDF·인쇄용으로 여는 about:blank 창은 이 설정을 그대로 복사한다(덮어쓸 수 없음, Electron window-open 문서)
+      plugins: true,
     },
   });
 
   mainWindow.loadURL(CLIO_URL);
 
-  // 외부 링크는 기본 브라우저로
+  // 클리오 창·웹이 PDF/인쇄용으로 여는 빈 창(about:blank — 같은 출처 페이지가 내용을 써 넣고 blob: PDF 로 이동)은 앱 안에서,
+  // 그 밖의 http(s) 링크는 기본 브라우저로. 예전엔 about:blank 도 '외부'로 보고 막아 PDF 창이 열리지 않았다(v7.113.1 은 파일 저장으로 대체)
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (!url.startsWith(CLIO_URL)) {
-      shell.openExternal(url);
-      return { action: 'deny' };
-    }
-    return { action: 'allow' };
+    if (url === 'about:blank' || url === '' || isClioUrl(url)) return { action: 'allow' };
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
   });
 
   // 페이지 로드 완료 시 heartbeat 타이머 (재)시작. 로그인/네비게이션마다 호출되나
@@ -54,7 +65,7 @@ function sendHeartbeatTick() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const wc = mainWindow.webContents;
   // 승인된 웹앱 출처가 로드된 상태에서만 tick 송신 (설계 §120)
-  if (!wc.getURL().startsWith(CLIO_URL)) return;
+  if (!isClioUrl(wc.getURL())) return;
   wc.send('attendance:heartbeat-tick');
 }
 
@@ -196,8 +207,7 @@ function writeAutoLaunch(enabled) {
 /* IPC sender가 승인된 클리오 출처인지 검증 (설계 §120) */
 function isClioSender(event) {
   try {
-    const url = event.senderFrame?.url ?? '';
-    return url.startsWith(CLIO_URL);
+    return isClioUrl(event.senderFrame?.url ?? '');
   } catch {
     return false;
   }
@@ -248,7 +258,7 @@ if (!gotSingleInstanceLock) {
   app.on('before-quit', (e) => {
     if (isQuittingAttendance) return;
     const wc = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
-    if (!wc || !wc.getURL().startsWith(CLIO_URL)) return;
+    if (!wc || !isClioUrl(wc.getURL())) return;
     e.preventDefault();
     isQuittingAttendance = true;
     wc.send('attendance:app-quitting');
