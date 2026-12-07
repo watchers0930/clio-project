@@ -19,6 +19,7 @@ export const APPROVAL_REQUEST_OUTLINE = ['# 품의서', '## 기안 정보', '## 
 export const APPROVAL_REQUEST_TEMPLATE_HTML = `
 <style>
 @page{size:A4;margin:0;}
+@media print{html,body{margin:0!important;padding:0!important;}}
 .approval{position:relative;box-sizing:border-box;width:210mm;min-height:297mm;margin:0 auto;padding:22mm 24mm;background:#fff;color:#111;font-family:Batang,"AppleMyungjo","Nanum Myeongjo","Noto Serif KR",serif;letter-spacing:-0.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
 .approval *{box-sizing:border-box;}
 .approval .top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12mm;}

@@ -30,6 +30,7 @@ export const EMPLOYMENT_CERTIFICATE_OUTLINE = [
 export const EMPLOYMENT_CERTIFICATE_TEMPLATE_HTML = `
 <style>
 @page{size:A4;margin:0;}
+@media print{html,body{margin:0!important;padding:0!important;}}
 .employment-cert{position:relative;box-sizing:border-box;width:210mm;height:297mm;min-height:297mm;margin:0 auto;background:#fff;color:#111;overflow:hidden;font-family:Batang,"AppleMyungjo","Nanum Myeongjo","Noto Serif KR",serif;letter-spacing:-2px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
 .employment-cert *{box-sizing:border-box;}
 .employment-cert .watermark-pattern{position:absolute;inset:-28mm;z-index:0;opacity:.045;background-image:var(--company-logo-watermark);background-repeat:repeat;background-position:center;background-size:var(--company-logo-pattern-size,44mm) auto;transform:rotate(-18deg);transform-origin:center;pointer-events:none;}

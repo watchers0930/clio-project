@@ -22,6 +22,7 @@ export const LEAVE_APPLICATION_OUTLINE = ['# 휴가원', '## 신청자 정보', 
 export const LEAVE_APPLICATION_TEMPLATE_HTML = `
 <style>
 @page{size:A4;margin:0;}
+@media print{html,body{margin:0!important;padding:0!important;}}
 .leave-app{position:relative;box-sizing:border-box;width:210mm;min-height:297mm;margin:0 auto;padding:24mm 26mm;background:#fff;color:#111;font-family:Batang,"AppleMyungjo","Nanum Myeongjo","Noto Serif KR",serif;letter-spacing:-0.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
 .leave-app *{box-sizing:border-box;}
 .leave-app .title{margin:0 0 8mm 0;text-align:center;font-size:12mm;font-weight:700;letter-spacing:3mm;line-height:1;}
