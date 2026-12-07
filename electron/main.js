@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { registerLocalFileIpc } = require('./local-files');
 
 const CLIO_URL = 'https://clioai.vercel.app';
 const CLIO_ORIGIN = new URL(CLIO_URL).origin;
@@ -38,8 +39,6 @@ const HEARTBEAT_INTERVAL_MS = 180_000; // 3분 (설계서 §4.1) — main이 타
 
 let mainWindow = null;
 let heartbeatTimer = null;
-// 연결된 로컬 폴더 절대 경로 (main process에서 관리)
-let localFolderPath = null;
 
 function appWindowOpenHandler({ url }) {
   if (isAppWindowUrl(url)) return { action: 'allow' };
@@ -53,8 +52,12 @@ function appWindowOpenHandler({ url }) {
  * 자식 창에서는 앱 주소 밖 이동·창 열기를 막고 기본 브라우저로 연다(검색 결과 파일처럼 빈 창이 남으면 닫는다).
  * 본창은 이동을 막지 않는다 — Gmail 연결 등 Google 로그인이 본창 안에서 이동한다(IPC 는 아래 발신자 검사로 막힘).
  */
+// 본창을 만드는 동안 표시 — web-contents-created 는 new BrowserWindow() 안에서 동기로 먼저 발생해 mainWindow 가 아직 null 이다
+// (Electron 43.1.0 실측, 12-07 재검토 HIGH). 이 표시로 본창을 가드에서 뺀다(빼지 않으면 Gmail 등 Google 로그인 이동이 막힌다)
+let creatingMainWindow = false;
+
 app.on('web-contents-created', (_event, contents) => {
-  if (mainWindow && contents === mainWindow.webContents) return;
+  if (creatingMainWindow || (mainWindow && contents === mainWindow.webContents)) return;
   contents.setWindowOpenHandler(appWindowOpenHandler);
   contents.on('will-navigate', (event, url) => {
     if (isAppWindowUrl(url)) return;
@@ -66,7 +69,17 @@ app.on('web-contents-created', (_event, contents) => {
 });
 
 function createWindow() {
-  mainWindow = new BrowserWindow({
+  creatingMainWindow = true;
+  try {
+    mainWindow = createMainBrowserWindow();
+  } finally {
+    creatingMainWindow = false;
+  }
+  setupMainWindow();
+}
+
+function createMainBrowserWindow() {
+  return new BrowserWindow({
     width: 1400,
     height: 900,
     minWidth: 900,
@@ -81,7 +94,9 @@ function createWindow() {
       plugins: true,
     },
   });
+}
 
+function setupMainWindow() {
   mainWindow.loadURL(CLIO_URL);
 
   // 클리오 창·웹이 PDF/인쇄용으로 여는 빈 창(about:blank — 같은 출처 페이지가 내용을 써 넣고 blob: PDF 로 이동)은 앱 안에서,
@@ -244,17 +259,6 @@ function writeAutoLaunch(enabled) {
   }
 }
 
-/**
- * 연결한 로컬 폴더 안의 경로인지 — 파일 열기·읽기·정보·목록을 그 폴더로 제한한다(예전엔 임의 경로를 읽고 실행했다).
- * allowSelf: 폴더 자체도 허용(목록 조회)
- */
-function insideLinkedFolder(target, allowSelf = false) {
-  if (!localFolderPath || typeof target !== 'string' || !path.isAbsolute(target)) return false;
-  const rel = path.relative(path.resolve(localFolderPath), path.resolve(target));
-  if (rel === '') return allowSelf;
-  return !rel.startsWith('..') && !path.isAbsolute(rel);
-}
-
 /* IPC sender가 승인된 클리오 출처인지 검증 (설계 §120) */
 function isClioSender(event) {
   try {
@@ -329,101 +333,6 @@ if (!gotSingleInstanceLock) {
     return writeAutoLaunch(enabled);
   });
 
-  // 파일을 네이티브 앱으로 열기
-  ipcMain.handle('file:open', async (event, absolutePath) => {
-    if (!isClioSender(event) || !insideLinkedFolder(absolutePath)) return { ok: false, error: '허용되지 않은 경로' };
-    const err = await shell.openPath(absolutePath);
-    return { ok: !err, error: err || null };
-  });
-
-  // 파인더/탐색기에서 파일 위치 열기
-  ipcMain.handle('file:showInFolder', (event, absolutePath) => {
-    if (!isClioSender(event) || !insideLinkedFolder(absolutePath)) return { ok: false };
-    shell.showItemInFolder(absolutePath);
-    return { ok: true };
-  });
-
-  // 로컬 폴더 선택 다이얼로그 (절대 경로 반환)
-  ipcMain.handle('dialog:openFolder', async (event) => {
-    if (!isClioSender(event)) return null;
-    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
-      properties: ['openDirectory'],
-      title: '로컬 폴더 선택',
-    });
-    if (canceled || !filePaths.length) return null;
-    localFolderPath = filePaths[0];
-    return localFolderPath;
-  });
-
-  // 저장된 폴더 경로 반환
-  ipcMain.handle('folder:getPath', (event) => (isClioSender(event) ? localFolderPath : null));
-
-  // 폴더 경로 저장 (앱 재시작 시 복원용)
-  // 빈 값 = 연결 해제. 그 밖엔 실제 있는 폴더만(파일 읽기 범위가 이 폴더로 제한되므로 아무 경로나 받지 않는다)
-  ipcMain.handle('folder:setPath', (event, p) => {
-    if (!isClioSender(event)) return false;
-    if (!p) {
-      localFolderPath = null;
-      return true;
-    }
-    if (typeof p !== 'string' || !path.isAbsolute(p)) return false;
-    try {
-      if (!fs.statSync(p).isDirectory()) return false;
-    } catch {
-      return false;
-    }
-    localFolderPath = p;
-    return true;
-  });
-
-  ipcMain.handle('fs:listFiles', (event, folderPath) => {
-    if (!isClioSender(event) || !insideLinkedFolder(folderPath, true)) return [];
-    try {
-      return walkDir(folderPath);
-    } catch {
-      return [];
-    }
-  });
-
-  // 파일 읽기 (Buffer → base64로 전달)
-  ipcMain.handle('fs:readFile', async (event, absolutePath) => {
-    if (!isClioSender(event) || !insideLinkedFolder(absolutePath)) return { ok: false, error: '허용되지 않은 경로' };
-    try {
-      const buf = fs.readFileSync(absolutePath);
-      return { ok: true, data: buf.toString('base64'), size: buf.length };
-    } catch (e) {
-      return { ok: false, error: e.message };
-    }
-  });
-
-  // 파일 수정일 조회
-  ipcMain.handle('fs:stat', (event, absolutePath) => {
-    if (!isClioSender(event) || !insideLinkedFolder(absolutePath)) return { ok: false };
-    try {
-      const stat = fs.statSync(absolutePath);
-      return { ok: true, lastModified: stat.mtimeMs, size: stat.size };
-    } catch {
-      return { ok: false };
-    }
-  });
-}
-
-// 디렉토리 재귀 탐색 (Node.js fs 사용)
-const SUPPORTED = new Set(['pdf', 'docx', 'hwp', 'hwpx', 'xlsx', 'pptx', 'txt', 'md', 'csv']);
-
-function walkDir(dir, base = '') {
-  const entries = fs.readdirSync(dir, { withFileTypes: true });
-  const results = [];
-  for (const entry of entries) {
-    if (entry.name.startsWith('.')) continue;
-    const rel = base ? `${base}/${entry.name}` : entry.name;
-    const abs = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...walkDir(abs, rel));
-    } else {
-      const ext = entry.name.split('.').pop()?.toLowerCase() ?? '';
-      if (SUPPORTED.has(ext)) results.push({ name: entry.name, path: rel, absolutePath: abs });
-    }
-  }
-  return results;
+  // 로컬 폴더·파일 IPC(연결 폴더 안 지원 문서만) — local-files.js
+  registerLocalFileIpc({ isClioSender, getMainWindow: () => mainWindow });
 }
