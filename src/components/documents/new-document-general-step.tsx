@@ -1,3 +1,4 @@
+import { MAX_CUSTOM_STRUCTURE } from '@/lib/documents/generation-input-rules';
 import type { TemplateItem } from '@/components/documents/page-types';
 import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
 import { DocumentInputFields } from '@/components/documents/document-input-fields';
@@ -125,6 +126,7 @@ export function NewDocumentGeneralStep({
           <textarea
             value={customStructure}
             onChange={(e) => onSetCustomStructure(e.target.value)}
+            maxLength={MAX_CUSTOM_STRUCTURE}
             placeholder={'예:\n# 업무일지\n## 오늘의 업무\n- 주요 업무 내용 1\n- 주요 업무 내용 2\n## 문제점 및 해결 방안\n## 내일의 계획'}
             rows={6}
             className="w-full px-4 py-3 rounded-xl border border-border bg-white text-sm text-foreground placeholder:text-foreground-secondary focus:outline-none focus:ring-2 focus:ring-primary resize-none font-mono"

@@ -6,13 +6,33 @@ const os = require('os');
 const CLIO_URL = 'https://clioai.vercel.app';
 const CLIO_ORIGIN = new URL(CLIO_URL).origin;
 
-/** 클리오 출처인지 — 앞부분 일치(startsWith)는 'https://clioai.vercel.app.evil.com' 도 통과시켜 출처(origin)로 비교한다 */
+/**
+ * 클리오 페이지인지 — 앞부분 일치(startsWith)는 'https://clioai.vercel.app.evil.com' 도 통과시켜 출처(origin)로 비교한다.
+ * https 페이지만(blob:https://clioai… 도 origin 은 같지만 IPC·근태 신호 발신자로는 인정하지 않는다)
+ */
 function isClioUrl(url) {
   try {
-    return new URL(url).origin === CLIO_ORIGIN;
+    const u = new URL(url);
+    return u.protocol === 'https:' && u.origin === CLIO_ORIGIN;
   } catch {
     return false;
   }
+}
+
+/** 앱 안에 둘 창 주소 — 클리오 페이지, 웹이 PDF·인쇄용으로 여는 빈 창, 그 창이 이동하는 클리오 blob: PDF */
+function isAppWindowUrl(url) {
+  if (url === 'about:blank' || url === '' || isClioUrl(url)) return true;
+  if (!url.startsWith('blob:')) return false;
+  try {
+    return new URL(url.slice(5)).origin === CLIO_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+/** 앱 밖 주소는 http(s) 만 기본 브라우저로(file:·javascript: 등은 열지 않음) */
+function openOutside(url) {
+  if (/^https?:\/\//i.test(url)) shell.openExternal(url);
 }
 const HEARTBEAT_INTERVAL_MS = 180_000; // 3분 (설계서 §4.1) — main이 타이머 소유자, renderer가 실제 HTTP 수행
 
@@ -20,6 +40,30 @@ let mainWindow = null;
 let heartbeatTimer = null;
 // 연결된 로컬 폴더 절대 경로 (main process에서 관리)
 let localFolderPath = null;
+
+function appWindowOpenHandler({ url }) {
+  if (isAppWindowUrl(url)) return { action: 'allow' };
+  openOutside(url);
+  return { action: 'deny' };
+}
+
+/**
+ * 본창이 연 자식 창(PDF·인쇄 빈 창)은 preload(electronAPI)를 물려받는다(about:blank 자식은 부모 설정 복사 — Electron 문서).
+ * 그 창이 외부 사이트로 이동하거나 또 창을 열면 외부 페이지가 앱 창 안에서 preload 를 쥐게 되므로,
+ * 자식 창에서는 앱 주소 밖 이동·창 열기를 막고 기본 브라우저로 연다(검색 결과 파일처럼 빈 창이 남으면 닫는다).
+ * 본창은 이동을 막지 않는다 — Gmail 연결 등 Google 로그인이 본창 안에서 이동한다(IPC 는 아래 발신자 검사로 막힘).
+ */
+app.on('web-contents-created', (_event, contents) => {
+  if (mainWindow && contents === mainWindow.webContents) return;
+  contents.setWindowOpenHandler(appWindowOpenHandler);
+  contents.on('will-navigate', (event, url) => {
+    if (isAppWindowUrl(url)) return;
+    event.preventDefault();
+    openOutside(url);
+    const current = contents.getURL();
+    if (current === '' || current === 'about:blank') BrowserWindow.fromWebContents(contents)?.close();
+  });
+});
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -42,11 +86,7 @@ function createWindow() {
 
   // 클리오 창·웹이 PDF/인쇄용으로 여는 빈 창(about:blank — 같은 출처 페이지가 내용을 써 넣고 blob: PDF 로 이동)은 앱 안에서,
   // 그 밖의 http(s) 링크는 기본 브라우저로. 예전엔 about:blank 도 '외부'로 보고 막아 PDF 창이 열리지 않았다(v7.113.1 은 파일 저장으로 대체)
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === 'about:blank' || url === '' || isClioUrl(url)) return { action: 'allow' };
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  mainWindow.webContents.setWindowOpenHandler(appWindowOpenHandler);
 
   // 페이지 로드 완료 시 heartbeat 타이머 (재)시작. 로그인/네비게이션마다 호출되나
   // startHeartbeat가 기존 타이머를 먼저 정리하므로 중복되지 않는다.
@@ -204,6 +244,17 @@ function writeAutoLaunch(enabled) {
   }
 }
 
+/**
+ * 연결한 로컬 폴더 안의 경로인지 — 파일 열기·읽기·정보·목록을 그 폴더로 제한한다(예전엔 임의 경로를 읽고 실행했다).
+ * allowSelf: 폴더 자체도 허용(목록 조회)
+ */
+function insideLinkedFolder(target, allowSelf = false) {
+  if (!localFolderPath || typeof target !== 'string' || !path.isAbsolute(target)) return false;
+  const rel = path.relative(path.resolve(localFolderPath), path.resolve(target));
+  if (rel === '') return allowSelf;
+  return !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
 /* IPC sender가 승인된 클리오 출처인지 검증 (설계 §120) */
 function isClioSender(event) {
   try {
@@ -279,19 +330,22 @@ if (!gotSingleInstanceLock) {
   });
 
   // 파일을 네이티브 앱으로 열기
-  ipcMain.handle('file:open', async (_, absolutePath) => {
+  ipcMain.handle('file:open', async (event, absolutePath) => {
+    if (!isClioSender(event) || !insideLinkedFolder(absolutePath)) return { ok: false, error: '허용되지 않은 경로' };
     const err = await shell.openPath(absolutePath);
     return { ok: !err, error: err || null };
   });
 
   // 파인더/탐색기에서 파일 위치 열기
-  ipcMain.handle('file:showInFolder', (_, absolutePath) => {
+  ipcMain.handle('file:showInFolder', (event, absolutePath) => {
+    if (!isClioSender(event) || !insideLinkedFolder(absolutePath)) return { ok: false };
     shell.showItemInFolder(absolutePath);
     return { ok: true };
   });
 
   // 로컬 폴더 선택 다이얼로그 (절대 경로 반환)
-  ipcMain.handle('dialog:openFolder', async () => {
+  ipcMain.handle('dialog:openFolder', async (event) => {
+    if (!isClioSender(event)) return null;
     const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
       properties: ['openDirectory'],
       title: '로컬 폴더 선택',
@@ -302,15 +356,28 @@ if (!gotSingleInstanceLock) {
   });
 
   // 저장된 폴더 경로 반환
-  ipcMain.handle('folder:getPath', () => localFolderPath);
+  ipcMain.handle('folder:getPath', (event) => (isClioSender(event) ? localFolderPath : null));
 
   // 폴더 경로 저장 (앱 재시작 시 복원용)
-  ipcMain.handle('folder:setPath', (_, p) => {
+  // 빈 값 = 연결 해제. 그 밖엔 실제 있는 폴더만(파일 읽기 범위가 이 폴더로 제한되므로 아무 경로나 받지 않는다)
+  ipcMain.handle('folder:setPath', (event, p) => {
+    if (!isClioSender(event)) return false;
+    if (!p) {
+      localFolderPath = null;
+      return true;
+    }
+    if (typeof p !== 'string' || !path.isAbsolute(p)) return false;
+    try {
+      if (!fs.statSync(p).isDirectory()) return false;
+    } catch {
+      return false;
+    }
     localFolderPath = p;
     return true;
   });
 
-  ipcMain.handle('fs:listFiles', (_, folderPath) => {
+  ipcMain.handle('fs:listFiles', (event, folderPath) => {
+    if (!isClioSender(event) || !insideLinkedFolder(folderPath, true)) return [];
     try {
       return walkDir(folderPath);
     } catch {
@@ -319,7 +386,8 @@ if (!gotSingleInstanceLock) {
   });
 
   // 파일 읽기 (Buffer → base64로 전달)
-  ipcMain.handle('fs:readFile', async (_, absolutePath) => {
+  ipcMain.handle('fs:readFile', async (event, absolutePath) => {
+    if (!isClioSender(event) || !insideLinkedFolder(absolutePath)) return { ok: false, error: '허용되지 않은 경로' };
     try {
       const buf = fs.readFileSync(absolutePath);
       return { ok: true, data: buf.toString('base64'), size: buf.length };
@@ -329,7 +397,8 @@ if (!gotSingleInstanceLock) {
   });
 
   // 파일 수정일 조회
-  ipcMain.handle('fs:stat', (_, absolutePath) => {
+  ipcMain.handle('fs:stat', (event, absolutePath) => {
+    if (!isClioSender(event) || !insideLinkedFolder(absolutePath)) return { ok: false };
     try {
       const stat = fs.statSync(absolutePath);
       return { ok: true, lastModified: stat.mtimeMs, size: stat.size };

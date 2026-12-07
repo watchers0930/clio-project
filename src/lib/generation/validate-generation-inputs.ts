@@ -2,7 +2,7 @@ import { ApiError } from '@/lib/http/api-error';
 import { uuid } from '@/lib/attendance/date';
 import { validateDocumentInputs, type InputValidationResult } from '@/lib/documents/input-validation';
 import { inputFormKindOfTemplateId } from '@/lib/documents/resolve-input-form';
-import { generationValidationFields } from '@/lib/documents/generation-input-rules';
+import { generationValidationFields, MAX_CUSTOM_STRUCTURE } from '@/lib/documents/generation-input-rules';
 import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
 
 /**
@@ -60,19 +60,23 @@ export function validateGenerationInputs(input: {
   };
 }
 
-/** 지시사항·문서 구조(긴 글) / AI 보강 지시 / 글꼴 이름 상한 — 입력값 긴 글 상한(50,000)과 같은 기준 */
-const MAX_TEXT = 50_000;
+/**
+ * 상한 — 화면이 보낼 수 있는 길이보다 엄격하지 않게(12-07 리뷰 M1). 문서 구조 입력란 maxLength = MAX_CUSTOM_STRUCTURE,
+ * 지시사항 = '## 문서 구조:' + 구조 + 주소(?instructions=)로 온 지시라 그만큼 여유. AI 보강 지시는 화면 입력란이 없다.
+ */
+const MAX_INSTRUCTIONS = 60_000;
 const MAX_PROMPT = 5_000;
 const MAX_FONT = 50;
 const MAX_CONTRACT_KEYS = 200;
-const MAX_CONTRACT_VALUE = 10_000;
+const MAX_CONTRACT_VALUE = 50_000;
 const BUILTIN_ID = /^__builtin_[a-z0-9_]+__$/;
 
 const bad = (label: string) => new ApiError(`${label} 형식이 올바르지 않습니다.`, 400);
 
 function optionalText(value: unknown, max: number, label: string): string | undefined {
   if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'string' || value.length > max) throw bad(label);
+  if (typeof value !== 'string') throw bad(label);
+  if (value.length > max) throw new ApiError(`${label}은(는) ${max.toLocaleString('en-US')}자 이하로 입력해 주세요.`, 400);
   return value;
 }
 
@@ -83,7 +87,8 @@ function parseContractFormData(raw: unknown): Record<string, string> | undefined
   const entries = Object.entries(raw as Record<string, unknown>);
   if (entries.length > MAX_CONTRACT_KEYS) throw bad('계약서 입력값');
   for (const [key, value] of entries) {
-    if (!key || key.length > MAX_KEY_LENGTH || typeof value !== 'string' || value.length > MAX_CONTRACT_VALUE) throw bad('계약서 입력값');
+    if (!key || key.length > MAX_KEY_LENGTH || typeof value !== 'string') throw bad('계약서 입력값');
+    if (value.length > MAX_CONTRACT_VALUE) throw new ApiError(`계약서 입력 한 칸은 ${MAX_CONTRACT_VALUE.toLocaleString('en-US')}자 이하로 입력해 주세요.`, 400);
   }
   return Object.fromEntries(entries) as Record<string, string>;
 }
@@ -107,8 +112,8 @@ export function parseGenerationBody(body: unknown) {
   return {
     templateId,
     sourceFileIds: sourceFileIds as string[] | undefined,
-    instructions: optionalText(b.instructions, MAX_TEXT, '추가 지시사항'),
-    customStructure: optionalText(b.customStructure, MAX_TEXT, '문서 구조'),
+    instructions: optionalText(b.instructions, MAX_INSTRUCTIONS, '추가 지시사항'),
+    customStructure: optionalText(b.customStructure, MAX_CUSTOM_STRUCTURE, '문서 구조'),
     aiAssistPrompt: optionalText(b.aiAssistPrompt, MAX_PROMPT, 'AI 보강 지시'),
     font: optionalText(b.font, MAX_FONT, '글꼴'),
     outputFormat: b.outputFormat ?? 'docx',

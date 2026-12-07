@@ -13,13 +13,13 @@ test('자동입력 값 정리: 금액·정수는 숫자·쉼표(+원)만, 바꿀
   assert.equal(normalizeExtractedValue(f({ format: 'integer' }), '12명'), '');
 });
 
-test('자동입력 값 정리: 전화는 +82→0·괄호·공백 제거, 짧거나 문자면 비움 / 선택지는 일치할 때만', () => {
+test('자동입력 값 정리: 전화는 국가번호 떼고 숫자만, 0으로 시작 9~11자리만(모호하면 비움) / 선택지는 일치할 때만', () => {
   const phone = f({ format: 'phone' });
-  assert.equal(normalizeExtractedValue(phone, '+82 10-1234-5678'), '010-1234-5678');
-  assert.equal(normalizeExtractedValue(phone, '+82-2-123-4567'), '02-123-4567');
-  assert.equal(normalizeExtractedValue(phone, '(02) 123-4567'), '02123-4567');
-  assert.equal(normalizeExtractedValue(phone, '114'), '');
-  assert.equal(normalizeExtractedValue(phone, '대표번호'), '');
+  for (const [raw, want] of [
+    ['+82 10-1234-5678', '01012345678'], ['+82-2-123-4567', '021234567'], ['(02) 123-4567', '021234567'],
+    ['+82 (0)10-1234-5678', '01012345678'], ['+82-0-2-123-4567', '021234567'], ['0082-10-1234-5678', '01012345678'],
+    ['010-8490-9271', '01084909271'], ['821-555-1234', ''], ['114', ''], ['대표번호', ''], ['010-1234-5678 (내선 2)', ''],
+  ] as const) assert.equal(normalizeExtractedValue(phone, raw), want, raw);
   const sel = f({ type: 'select', options: ['정규직', ' 계약직 '] });
   assert.equal(normalizeExtractedValue(sel, '계약직'), '계약직');
   assert.equal(normalizeExtractedValue(sel, '파트타임'), '');

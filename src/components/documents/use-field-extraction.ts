@@ -25,9 +25,9 @@ export function useFieldExtraction({
 }: UseFieldExtractionParams) {
   const [extractingFields, setExtractingFields] = useState(false);
   const [extractedFieldKeys, setExtractedFieldKeys] = useState<Set<string>>(new Set());
-  // 응답이 올 때의 현재 양식 — 요청 중에 양식을 바꾸면 이전 양식의 추출 결과를 새 양식 입력에 섞지 않는다
-  const currentTemplateRef = useRef(selectedTemplate);
-  useEffect(() => { currentTemplateRef.current = selectedTemplate; }, [selectedTemplate]);
+  // 요청 번호 — 요청 중 양식을 바꾸면(A→B→A·창 다시 열기 포함) 번호가 올라가 이전 응답을 새 입력에 섞지 않는다
+  const requestSeqRef = useRef(0);
+  useEffect(() => { requestSeqRef.current += 1; }, [selectedTemplate]);
 
   const extractFieldsFromSources = useCallback(async () => {
     if (selectedFiles.size === 0) return;
@@ -45,6 +45,7 @@ export function useFieldExtraction({
     const targetFields = resolvedFields.filter((f) => !f.autoFill && !f.aiAssist && !AUTO_INPUT_KEYS.has(f.key) && !ROW_DATA_KEYS.has(f.key));
     if (targetFields.length === 0) return;
 
+    const requestSeq = ++requestSeqRef.current;
     setExtractingFields(true);
     try {
       const res = await csrfFetch('/api/generate/extract-fields', {
@@ -67,7 +68,7 @@ export function useFieldExtraction({
         toast.info('선택한 참조파일에서 텍스트를 추출할 수 없습니다.');
         return;
       }
-      if (currentTemplateRef.current !== selectedTemplate) return; // 요청 중 양식이 바뀜 — 결과 버림
+      if (requestSeqRef.current !== requestSeq) return; // 요청 중 양식이 바뀜 — 결과 버림
       // 칸 형식에 맞춘 값만('3,000,000원'→'3000000', 확실히 못 바꾸면 비움) — 생성 서버 검증과 같은 규칙으로 통과하게
       const fieldsByKey = new Map(targetFields.map((f) => [f.key, f]));
       const extracted = Object.fromEntries(

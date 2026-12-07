@@ -99,9 +99,12 @@ test('본문 전체: 정상 요청 통과, 필드 형태·길이 위반은 400',
   assert.equal(ok.aiAssist, true);
   assert.deepEqual(ok.contractFormData, { signDate: '2026/12/07' });
   assert.equal(parseGenerationBody({ customStructure: '# 구조' }).outputFormat, 'docx');
+  // 화면이 '## 문서 구조:' + 구조(50,000) + 지시를 합쳐 보내도 통과
+  assert.ok(parseGenerationBody({ customStructure: 'x'.repeat(50_000), instructions: 'y'.repeat(55_000) }));
+  assert.throws(() => parseGenerationBody({ customStructure: 'x'.repeat(50_001) }), /50,000자 이하/);
   assert.equal(parseGenerationBody({ templateId: '22222222-2222-4222-8222-222222222222' }).templateId, '22222222-2222-4222-8222-222222222222');
   const bads: unknown[] = [
-    null, [], { templateId: 3 }, { templateId: 'x; drop' }, { instructions: 'x'.repeat(50_001) }, { customStructure: {} },
+    null, [], { templateId: 3 }, { templateId: 'x; drop' }, { instructions: 'x'.repeat(60_001) }, { customStructure: 'x'.repeat(50_001) }, { customStructure: {} },
     { aiAssistPrompt: 'x'.repeat(5_001) }, { font: 'f'.repeat(51) }, { aiAssist: 'yes' }, { contractFormData: { a: 1 } },
     { contractFormData: [] }, { referenceDocId: 'not-uuid' }, { sourceFileIds: ['x'] }, { documentInputs: [] },
   ];

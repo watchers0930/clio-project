@@ -202,7 +202,7 @@ export function useDocumentsPage() {
       } else {
         // 목록에 없는 문서(권한 밖·묶음의 최신 아님) — 이동 없이 안내만. 상세 화면으로 보내면 주소 직접 진입에서
         // Next 가 옛 주소로 되돌려 상세↔목록 반복 이동이 났다(v7.120.1 되돌림). 이 효과는 화면당 한 번이라 반복 안 됨
-        toast.error('문서를 열 수 없습니다. 삭제됐거나 볼 권한이 없는 문서일 수 있습니다.');
+        toast.error('문서 목록에서 찾지 못해 열 수 없습니다. 삭제·권한·이전 판 문서이거나 목록을 불러오지 못했을 수 있습니다.');
       }
     }
 
@@ -310,6 +310,15 @@ export function useDocumentsPage() {
     setSelectedTemplate(id);
   };
 
+  /** 이 화면에서 방금 만든 문서(음성 회의록 등)를 연다 — 목록을 다시 받아 찾고, 없으면 안내(주소 이동 없음) */
+  const openCreatedDocument = (docId: string) => {
+    void loadDocs().then((list) => {
+      const created = list?.find((doc) => doc.id === docId);
+      if (created) openDocModal(created);
+      else toast.info('문서를 만들었습니다. 목록에서 확인해 주세요.');
+    });
+  };
+
   const openCreateModal = () => { resetModal(); setShowModal(true); };
   // 버전 패널(useVersionPanel)이 이벤트 핸들러에서 최신 openCreateModal을 부르도록 렌더마다 갱신한다(HEAD와 동일 동작).
   // eslint-disable-next-line react-hooks/refs -- latest-ref 패턴. 렌더 중 읽지 않고 이벤트에서만 호출된다.
@@ -370,7 +379,7 @@ export function useDocumentsPage() {
 
   return {
     router, loading, docs, showModal, step, selectedTemplate, selectedFiles, instructions, customStructure, documentInputs, aiAssistEnabled, aiAssistPrompt, generating, generatedDoc, outputFormat, generatedDownloadUrl, generatedDownloadMeta, generatedOutline, contractFormData, dateErrors, fileSearch, fileDeptFilter, fileTypeFilter, uploadingLocalFiles, shareDocId, shareDocTitle, selectedDocIds, viewDoc, editContent, editTitle, saving, qualityCheckDocId, todoExtractOpen, todoExtractInitial, sttModalOpen, showViewerComments, versionPanelDocId, versionItems, versionLoading, confirmState, templates, sourceFiles, selectedFont, downloadFormat, downloadFormatOptions, isEdited, isDraft, originDocumentId, originContext, creationContextTitle, referenceDocId, referenceDocuments, extractingFields, extractedFieldKeys,
-    loadDocs, selectTemplate, setShareDocId, setShareDocTitle, setTodoExtractOpen, setTodoExtractInitial, setSttModalOpen, setShowViewerComments, setQualityCheckDocId, setVersionPanelDocId, setStep, setSelectedTemplate, setSelectedFiles, setInstructions, setCustomStructure, setDocumentInputs, setAiAssistEnabled, setAiAssistPrompt, setOutputFormat, setContractFormData, setFileSearch, setFileDeptFilter, setFileTypeFilter, setEditContent, setEditTitle, setDownloadFormat, setSelectedFont, resetModal, openCreateModal, toggleFile, canNext, inputFormatErrorLabels, handleGenerate, handleDelete, handleBulkDelete, handleDeleteAll, toggleDocSelect, toggleSelectAll, openVersionPanel, openDocModal, handleSave, handleSaveInputs, handleComplete, handleRevertToDraft, handleDownload, handleVersionDownload, handleViewerDownload, handleDownloadAiContext, handleViewerClose, handleDownloadGeneratedFile, handleDateInput, closeConfirm, startReuseDocument, openSearchFromDocument, uploadLocalFiles, setReferenceDocId, extractFieldsFromSources,
+    loadDocs, selectTemplate, setShareDocId, setShareDocTitle, setTodoExtractOpen, setTodoExtractInitial, setSttModalOpen, setShowViewerComments, setQualityCheckDocId, setVersionPanelDocId, setStep, setSelectedTemplate, setSelectedFiles, setInstructions, setCustomStructure, setDocumentInputs, setAiAssistEnabled, setAiAssistPrompt, setOutputFormat, setContractFormData, setFileSearch, setFileDeptFilter, setFileTypeFilter, setEditContent, setEditTitle, setDownloadFormat, setSelectedFont, resetModal, openCreateModal, toggleFile, canNext, inputFormatErrorLabels, openCreatedDocument, handleGenerate, handleDelete, handleBulkDelete, handleDeleteAll, toggleDocSelect, toggleSelectAll, openVersionPanel, openDocModal, handleSave, handleSaveInputs, handleComplete, handleRevertToDraft, handleDownload, handleVersionDownload, handleViewerDownload, handleDownloadAiContext, handleViewerClose, handleDownloadGeneratedFile, handleDateInput, closeConfirm, startReuseDocument, openSearchFromDocument, uploadLocalFiles, setReferenceDocId, extractFieldsFromSources,
     handleVersionNew,
   };
 }

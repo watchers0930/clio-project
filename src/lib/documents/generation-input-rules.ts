@@ -18,7 +18,8 @@ export function generationValidationFields(fields: TemplateFieldDefinition[] | u
   }));
 }
 
-const KR_COUNTRY_PHONE = /^\+?82\s*-?\s*0?/;
+/** 직접 작성 '문서 구조' 상한 — 화면 입력란 maxLength 와 생성 API 서버 검사가 같은 값 */
+export const MAX_CUSTOM_STRUCTURE = 50_000;
 
 /**
  * 참조파일 자동입력(AI 추출) 값을 칸 형식에 맞춘다. 확실히 바꿀 수 없으면 '' — 틀린 값을 넣지 않고 비워 사용자가 채우게 한다
@@ -39,9 +40,13 @@ export function normalizeExtractedValue(field: TemplateFieldDefinition, raw: str
     return m ? m[1].replace(/,/g, '') : '';
   }
   if (field.format === 'phone') {
-    const local = value.replace(KR_COUNTRY_PHONE, (prefix) => (prefix ? '0' : ''));
-    const cleaned = local.replace(/[\s().]/g, '');
-    return /^[0-9-]{7,20}$/.test(cleaned) ? cleaned : '';
+    // 국가번호(+82·0082)를 떼고 숫자만 — 국내 번호(0 으로 시작 9~11자리)로 확정될 때만. 화면 전화 칸은 숫자만 저장한다
+    // ('+82 (0)10-…'·'0082-10-…' 는 010…, '821-555-1234' 같은 모호한 값은 비움 — 12-07 리뷰 M2)
+    if (/[^0-9+\s().-]/.test(value)) return '';
+    const intl = value.match(/^(?:\+|00)82/);
+    let digits = (intl ? value.slice(intl[0].length) : value).replace(/\D/g, '');
+    if (intl && !digits.startsWith('0')) digits = `0${digits}`;
+    return /^0\d{8,10}$/.test(digits) ? digits : '';
   }
   return value;
 }
