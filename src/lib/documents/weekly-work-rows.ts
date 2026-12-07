@@ -6,6 +6,8 @@ export interface WorkRow {
   date: string;
   /** 프로젝트명(12-07 프로젝트별 주간업무) — 프로젝트 표 문서에서 첫 칸. 날짜는 정렬·자동기록용으로 데이터에만 남는다 */
   project?: string;
+  /** 자동기록이 마지막으로 넣은 프로젝트(숨은 칸) — project 가 이 값과 같으면 사람이 안 고친 것이라 AI 값으로 갱신 */
+  autoProject?: string;
   content: string;
   progress: string;
   note: string;
@@ -37,6 +39,7 @@ export function parseWorkRows(value: string): { ok: true; rows: WorkRow[] } | { 
     if (r.project !== undefined && typeof r.project !== 'string') return { ok: false };
     rows.push({ date: r.date, content: r.content, progress: r.progress, note: r.note,
       ...(typeof r.project === 'string' ? { project: r.project } : {}),
+      ...(typeof r.autoProject === 'string' ? { autoProject: r.autoProject } : {}),
       ...(typeof r.auto === 'string' && AUTO_MARK.test(r.auto) ? { auto: r.auto } : {}) });
   }
   return { ok: true, rows };
@@ -136,9 +139,14 @@ export interface ProjectGroup {
   /** 프로젝트당 하나 — 그 프로젝트 줄 중 처음 적힌 값(12-07 대장 결정) */
   progress: string;
   note: string;
+  /** 처음 값과 다른 진행율·비고가 있어 출력에서 빠짐 */
+  omitted?: boolean;
 }
 
-/** 줄들을 프로젝트별로 묶는다 — 프로젝트는 처음 나온 순서, 빈 줄은 뺀다. 프로젝트명이 비면 '기타' */
+/** 같은 프로젝트로 볼 기준 — 유니코드 정규화·공백 정리·영문 대소문자 무시('MINTEQ'/'minteq', '베스트 라'/'베스트라' 아님 주의: 내부 공백은 하나로) */
+const projectKey = (name: string) => name.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** 줄들을 프로젝트별로 묶는다 — 프로젝트는 처음 나온 순서(표시는 처음 쓴 이름), 빈 줄은 뺀다. 프로젝트명이 비면 '기타' */
 export function groupRowsByProject(rows: WorkRow[]): ProjectGroup[] {
   const groups: ProjectGroup[] = [];
   const byName = new Map<string, ProjectGroup>();
@@ -148,17 +156,24 @@ export function groupRowsByProject(rows: WorkRow[]): ProjectGroup[] {
     const note = row.note.replace(NOTE_AUTO_MARK, '').trim();
     const project = (row.project ?? '').trim();
     if (!content && !progress && !note && !project) continue;
-    const name = project || OTHER_PROJECT;
-    let group = byName.get(name);
+    const name = project ? project.normalize('NFC').replace(/\s+/g, ' ') : OTHER_PROJECT;
+    const key = projectKey(name);
+    let group = byName.get(key);
     if (!group) {
       group = { project: name, contents: [], progress: '', note: '' };
-      byName.set(name, group);
+      byName.set(key, group);
       groups.push(group);
     }
     if (content) group.contents.push(content);
+    // 프로젝트당 진행율·비고는 하나(대장 결정) — 처음 값과 다른 값은 출력에서 빠지므로 표시해 둔다(편집기 안내용)
+    if (progress && group.progress && group.progress !== progress) group.omitted = true;
+    if (note && group.note && group.note !== note) group.omitted = true;
     if (!group.progress && progress) group.progress = progress;
     if (!group.note && note) group.note = note;
   }
   return groups;
 }
+
+/** 진행율·비고가 출력에서 빠지는 프로젝트 이름 — 편집기가 '첫 값만 출력' 안내를 띄울 때 */
+export const projectsWithOmittedExtras = (rows: WorkRow[]) => groupRowsByProject(rows).filter((g) => g.omitted).map((g) => g.project);
 

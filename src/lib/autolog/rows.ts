@@ -10,7 +10,17 @@ export const itemContent = (i: AutologItem) => i.title;
 const marks = (r: WorkRow) => [...(r.auto && AUTO_MARK.test(r.auto) ? [r.auto.split('.')] : []),
   ...[...r.note.matchAll(marker)].map(m => [m[1], m[2]])];
 // project 도 남긴다(12-07 프로젝트별) — 빠뜨리면 표식을 옮기거나 떼는 순간 프로젝트가 사라진다
-const unmark = (row: WorkRow): WorkRow => ({ date: row.date, ...(row.project !== undefined ? { project: row.project } : {}), content: row.content, progress: row.progress, note: row.note.replace(marker, '').trimEnd() });
+const unmark = (row: WorkRow): WorkRow => ({ date: row.date, ...(row.project !== undefined ? { project: row.project } : {}),
+  ...(row.autoProject !== undefined ? { autoProject: row.autoProject } : {}), content: row.content, progress: row.progress, note: row.note.replace(marker, '').trimEnd() });
+/**
+ * 자동 줄의 프로젝트 — 줄 프로젝트가 '자동기록이 마지막으로 넣은 값'(autoProject)과 같으면 사람이 안 고친 것이라 항목 값으로,
+ * 다르면 사람이 고친 것이라 유지. 빈 값은 키를 넣지 않는다(기존 문서 줄 JSON 그대로 — 불필요한 반영 방지)
+ */
+function projectFields(current: WorkRow | undefined, itemProject: string): Pick<WorkRow, 'project' | 'autoProject'> {
+  const edited = !!current && (current.project ?? '') !== (current.autoProject ?? '');
+  if (edited) return { project: current!.project, ...(current!.autoProject ? { autoProject: current!.autoProject } : {}) };
+  return itemProject ? { project: itemProject, autoProject: itemProject } : {};
+}
 function stamp(row: WorkRow, id: string): WorkRow {
   return { ...unmark(row), auto: `${id.slice(0, 8)}.${rowHash(row)}` };
 }
@@ -35,7 +45,12 @@ export function reconcileSavedRows(current: WorkRow[], submitted: WorkRow[], see
     if (!db) { if (!seenSet.has(m[0])) kept.push(row); continue; }
     const dbMark = single(db);
     // DB 쪽도 손대지 않은 자동 행일 때만 최신 내용으로(표식·해시도 DB 것으로 — 옛 비고 표식이 숨은 칸으로 옮겨진 경우 포함)
-    if (dbMark && rowHash(db) === dbMark[1] && db.auto) kept.push({ ...unmark(row), content: db.content, progress: db.progress, auto: db.auto });
+    // 프로젝트도 화면이 안 고쳤으면(project=autoProject) DB 최신값 — 편집창을 연 사이 자동기록이 채운 프로젝트를 옛 화면이 지우지 않게
+    const screenKeptProject = (row.project ?? '') === (row.autoProject ?? '');
+    const project = screenKeptProject
+      ? { ...(db.project !== undefined ? { project: db.project } : {}), ...(db.autoProject !== undefined ? { autoProject: db.autoProject } : {}) }
+      : {};
+    if (dbMark && rowHash(db) === dbMark[1] && db.auto) kept.push({ ...unmark(row), ...project, content: db.content, progress: db.progress, auto: db.auto });
     else kept.push(row);
   }
   return keepUnseenAutoRows(current, kept, seen);
@@ -56,7 +71,7 @@ export function mergeWeekRows(original: WorkRow[], items: AutologItem[], forceId
     // 프로젝트(086)는 항목 값 — 해시에 넣지 않는다(기존 표식 호환·사람이 고친 프로젝트는 아래에서 유지)
     // 빈 프로젝트는 키를 넣지 않는다 — 기존 문서 줄 JSON 이 그대로여야 불필요한 반영(문서 쓰기)이 생기지 않는다
     const itemProject = (item.project ?? '').trim().slice(0, PROJECT_MAX);
-    const desired: WorkRow = { date: dateLabel(item.work_date), ...(itemProject ? { project: itemProject } : {}), content: itemContent(item), progress: '', note: '' };
+    const desired: WorkRow = { date: dateLabel(item.work_date), ...projectFields(undefined, itemProject), content: itemContent(item), progress: '', note: '' };
     if (index < 0) index = rows.findIndex(r => !marks(r).length && r.content === desired.content && r.progress === desired.progress);
     let status: SyncStatus = 'applied';
     if (item.sync_status === 'deleting') {
@@ -77,9 +92,10 @@ export function mergeWeekRows(original: WorkRow[], items: AutologItem[], forceId
       } else {
         // 날짜는 사람이 고쳤을 수 있어 유지하되, 예전 자동 표기 그대로면 새 표기로(같은 주에 두 표기가 섞이지 않게, 12-01 대장)
         const date = current.date === legacyDateLabel(item.work_date) ? desired.date : current.date;
-        // 프로젝트는 줄에 이미 있으면 유지(사람이 고쳤을 수 있음 — 날짜와 같은 규칙), 비어 있을 때만 항목 값으로
-        const project = current.project?.trim() ? current.project : desired.project;
-        rows[index] = stamp({ ...desired, date, ...(project !== undefined ? { project } : {}), note: current.note }, item.id);
+        // 프로젝트: 사람이 고쳤으면 유지, 아니면 항목 값(AI 가 이름을 고쳐 보내면 반영 — projectFields)
+        const { project: _p, autoProject: _a, ...base } = desired;
+        void _p; void _a;
+        rows[index] = stamp({ ...base, date, ...projectFields(current, itemProject), note: current.note }, item.id);
       }
     } else if (forceIds.includes(item.id) || item.sync_status === 'pending') {
       let insert = 0;

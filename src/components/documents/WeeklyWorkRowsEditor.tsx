@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 // 서버 PATCH 검증도 같은 파서를 쓰므로 lib에 둔다(work_rows 구조 계약 단일 출처)
-import { parseWorkRows, PROJECT_MAX, type WorkLayout } from '@/lib/documents/weekly-work-rows';
+import { parseWorkRows, projectsWithOmittedExtras, PROJECT_MAX, type WorkLayout } from '@/lib/documents/weekly-work-rows';
 import { AutoGrowTextarea } from '@/components/ui/auto-grow-textarea';
 
 export interface WorkRow {
@@ -62,6 +62,8 @@ export function WeeklyWorkRowsEditor({
   }
 
   const rows = parsed.rows;
+  // 프로젝트별 출력은 프로젝트당 진행율·비고 하나 — 둘째 값부터 빠지는 걸 사용자가 모르지 않게(12-07 리뷰)
+  const omitted = layout === 'project' ? projectsWithOmittedExtras(rows) : [];
   // 진행율 칸은 편집기에 늘 보인다 — 진행율이 적힌 줄이 있어야 칸이 보이던 규칙(12-01)으로 새 문서에선 진행율을 적을 길이 없었다(12-07 피드백).
   // 출력 표(화면·PDF·DOCX)는 지금처럼 진행율이 적힌 줄이 있을 때만 그 칸을 그린다(workRowsHaveProgress)
   const gridCls = 'grid-cols-[1.1fr_4fr_0.9fr_1.3fr_auto]';
@@ -127,6 +129,11 @@ export function WeeklyWorkRowsEditor({
           );
         })}
       </div>
+      {omitted.length > 0 && (
+        <p className="text-xs text-warning" style={{ marginTop: 6 }}>
+          {omitted.join(', ')}: 같은 프로젝트의 진행율·비고는 처음 적힌 값만 출력됩니다. 한 줄에 모아 적어 주세요.
+        </p>
+      )}
       <p className="text-xs text-foreground-quaternary" style={{ marginTop: 6 }}>표에 직접 입력하면 자동 저장되고, 마지막 줄에 입력하면 새 행이 추가됩니다.</p>
     </div>
   );
