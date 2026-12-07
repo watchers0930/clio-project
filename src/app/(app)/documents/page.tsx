@@ -153,6 +153,7 @@ export default function DocumentsPage() {
         }}
         onNext={() => state.setStep(state.step + 1)}
         canNext={state.canNext()}
+        inputFormatErrorLabels={state.inputFormatErrorLabels}
         onGenerate={state.handleGenerate}
         onOpenGeneratedDocument={(doc) => {
           state.openDocModal(doc);

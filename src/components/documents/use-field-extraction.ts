@@ -1,9 +1,10 @@
 'use client';
 
 import { csrfFetch } from '@/hooks/csrf-client';
-import { useState, useCallback, type Dispatch, type SetStateAction } from 'react';
+import { useState, useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import { isWorklogTemplateName, WORKLOG_FIELDS } from '@/lib/templates/worklog';
 import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
+import { normalizeExtractedValue } from '@/lib/documents/generation-input-rules';
 import type { TemplateItem as Template } from '@/components/documents/page-types';
 import type { useToast } from '@/components/ui/toast';
 
@@ -24,6 +25,9 @@ export function useFieldExtraction({
 }: UseFieldExtractionParams) {
   const [extractingFields, setExtractingFields] = useState(false);
   const [extractedFieldKeys, setExtractedFieldKeys] = useState<Set<string>>(new Set());
+  // 응답이 올 때의 현재 양식 — 요청 중에 양식을 바꾸면 이전 양식의 추출 결과를 새 양식 입력에 섞지 않는다
+  const currentTemplateRef = useRef(selectedTemplate);
+  useEffect(() => { currentTemplateRef.current = selectedTemplate; }, [selectedTemplate]);
 
   const extractFieldsFromSources = useCallback(async () => {
     if (selectedFiles.size === 0) return;
@@ -63,7 +67,16 @@ export function useFieldExtraction({
         toast.info('선택한 참조파일에서 텍스트를 추출할 수 없습니다.');
         return;
       }
-      const extracted = (data.extractedInputs ?? {}) as Record<string, string>;
+      if (currentTemplateRef.current !== selectedTemplate) return; // 요청 중 양식이 바뀜 — 결과 버림
+      // 칸 형식에 맞춘 값만('3,000,000원'→'3000000', 확실히 못 바꾸면 비움) — 생성 서버 검증과 같은 규칙으로 통과하게
+      const fieldsByKey = new Map(targetFields.map((f) => [f.key, f]));
+      const extracted = Object.fromEntries(
+        Object.entries((data.extractedInputs ?? {}) as Record<string, unknown>).flatMap(([key, value]) => {
+          const field = fieldsByKey.get(key);
+          if (!field || typeof value !== 'string') return [];
+          return [[key, normalizeExtractedValue(field, value)]];
+        }),
+      ) as Record<string, string>;
       const filledCount = Object.values(extracted).filter((v) => v).length;
       const newKeys = new Set<string>();
       setDocumentInputs((prev) => {

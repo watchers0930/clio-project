@@ -54,6 +54,8 @@ interface NewDocumentModalProps {
   onBack: () => void;
   onNext: () => void;
   canNext: boolean;
+  /** 입력 단계에서 형식이 틀린 칸 이름 — '다음'이 막힌 이유 안내 */
+  inputFormatErrorLabels?: string[];
   onGenerate: () => void;
   onOpenGeneratedDocument: (doc: DocumentItem) => void;
   onSetSelectedTemplate: (value: string | null) => void;
@@ -113,6 +115,7 @@ export function NewDocumentModal(props: NewDocumentModalProps) {
     onBack,
     onNext,
     canNext,
+    inputFormatErrorLabels = [],
     onGenerate,
     onOpenGeneratedDocument,
     onSetSelectedTemplate,
@@ -325,6 +328,11 @@ export function NewDocumentModal(props: NewDocumentModalProps) {
         </div>
         </div>
 
+        {step === 3 && inputFormatErrorLabels.length > 0 && (
+          <p className="shrink-0 border-t border-border bg-danger/10 px-4 py-2.5 text-xs text-danger sm:px-6">
+            입력 형식을 확인하세요: {inputFormatErrorLabels.join(', ')}
+          </p>
+        )}
         <div className="shrink-0 flex flex-col gap-2 border-t border-border bg-white rounded-b-2xl px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <button onClick={onBack} className="px-5 py-2 rounded-xl border border-border text-[13px] text-foreground-secondary hover:bg-surface-secondary transition-colors">
             {step === 1 || step === 5 ? '닫기' : '이전'}

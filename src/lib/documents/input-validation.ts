@@ -45,7 +45,8 @@ function fieldRuleViolation(field: TemplateFieldDefinition, value: string): Inpu
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (field.format && !FORMAT_RULES[field.format].test(trimmed)) return field.format;
-  const options = field.options ?? [];
+  // 선택지 앞뒤 공백은 무시(DB 사용자 양식의 ' A' 같은 선택지가 늘 400 이 되던 문제)
+  const options = (field.options ?? []).map((o) => o.trim());
   if (field.type === 'select' && options.length && !options.includes(trimmed)) return 'select';
   if (field.type === 'checkbox' && options.length) {
     // 직렬화 = 선택값.join(',') (TemplateFieldInput)
@@ -75,7 +76,8 @@ export function validateDocumentInputs(
     const value = typeof values[field.key] === 'string' ? values[field.key] : '';
     const visible = isFieldVisible(field, values);
     if (field.required && visible && !value.trim()) missingLabels.push(field.label);
-    const rule = changed(field.key) ? fieldRuleViolation(field, value) : null;
+    // 형식 규칙은 보이는 칸만 — showWhen 으로 숨은 칸 값 때문에 보이지 않는 칸 이름으로 거부되지 않게(12-07 리뷰 M2)
+    const rule = visible && changed(field.key) ? fieldRuleViolation(field, value) : null;
     if (rule) invalidFields.push({ key: field.key, label: field.label, rule });
   }
 

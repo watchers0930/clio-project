@@ -6,6 +6,8 @@ import { buildDocumentFollowupHref } from '@/lib/documents/navigation';
 import type { DocumentItem as Document } from '@/components/documents/page-types';
 import type { ExtractedTodo } from '@/lib/ai/extract-todos';
 import { useToast } from '@/components/ui/toast';
+import { validateDocumentInputs } from '@/lib/documents/input-validation';
+import { generationValidationFields } from '@/lib/documents/generation-input-rules';
 import { formatDateInput, validateDateInput } from '@/components/documents/date-input';
 import { isWorklogTemplateName, WORKLOG_FIELDS } from '@/lib/templates/worklog';
 import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
@@ -324,14 +326,19 @@ export function useDocumentsPage() {
           { key: 'subtitle', label: '소제목', type: 'text' as const, placeholder: '예: 경영회의 보고용' },
         ])) as TemplateFieldDefinition[]);
 
-      const requiredManualFields = resolvedFields
-        .filter((field) => field.required)
-        .filter((field) => !field.autoFill && !field.aiAssist);
-
-      return requiredManualFields.every((field) => Boolean(documentInputs[field.key]?.trim()));
+      // 필수값·형식 — 생성 API 서버 검증과 같은 공용 규칙(generation-input-rules)
+      return validateDocumentInputs({ fields: generationValidationFields(resolvedFields, selectedTemplateItem?.name) }, documentInputs).valid;
     }
     return true;
   };
+
+  /** 입력 단계에서 형식이 틀린 칸 이름(화면 안내용) — '다음'이 막힌 이유를 보여 준다 */
+  const inputFormatErrorLabels = (() => {
+    if (step !== 3 || !selectedTemplate || selectedTemplate === '__none__') return [];
+    const selectedTemplateItem = templates.find((template) => template.id === selectedTemplate);
+    const fields = generationValidationFields(selectedTemplateItem?.templateFields, selectedTemplateItem?.name);
+    return validateDocumentInputs({ fields }, documentInputs).invalidFields.map((f) => f.label);
+  })();
 
 
   const { handleDelete, handleBulkDelete, handleDeleteAll, toggleDocSelect, toggleSelectAll } = useDocumentDeletion({
@@ -363,7 +370,7 @@ export function useDocumentsPage() {
 
   return {
     router, loading, docs, showModal, step, selectedTemplate, selectedFiles, instructions, customStructure, documentInputs, aiAssistEnabled, aiAssistPrompt, generating, generatedDoc, outputFormat, generatedDownloadUrl, generatedDownloadMeta, generatedOutline, contractFormData, dateErrors, fileSearch, fileDeptFilter, fileTypeFilter, uploadingLocalFiles, shareDocId, shareDocTitle, selectedDocIds, viewDoc, editContent, editTitle, saving, qualityCheckDocId, todoExtractOpen, todoExtractInitial, sttModalOpen, showViewerComments, versionPanelDocId, versionItems, versionLoading, confirmState, templates, sourceFiles, selectedFont, downloadFormat, downloadFormatOptions, isEdited, isDraft, originDocumentId, originContext, creationContextTitle, referenceDocId, referenceDocuments, extractingFields, extractedFieldKeys,
-    loadDocs, selectTemplate, setShareDocId, setShareDocTitle, setTodoExtractOpen, setTodoExtractInitial, setSttModalOpen, setShowViewerComments, setQualityCheckDocId, setVersionPanelDocId, setStep, setSelectedTemplate, setSelectedFiles, setInstructions, setCustomStructure, setDocumentInputs, setAiAssistEnabled, setAiAssistPrompt, setOutputFormat, setContractFormData, setFileSearch, setFileDeptFilter, setFileTypeFilter, setEditContent, setEditTitle, setDownloadFormat, setSelectedFont, resetModal, openCreateModal, toggleFile, canNext, handleGenerate, handleDelete, handleBulkDelete, handleDeleteAll, toggleDocSelect, toggleSelectAll, openVersionPanel, openDocModal, handleSave, handleSaveInputs, handleComplete, handleRevertToDraft, handleDownload, handleVersionDownload, handleViewerDownload, handleDownloadAiContext, handleViewerClose, handleDownloadGeneratedFile, handleDateInput, closeConfirm, startReuseDocument, openSearchFromDocument, uploadLocalFiles, setReferenceDocId, extractFieldsFromSources,
+    loadDocs, selectTemplate, setShareDocId, setShareDocTitle, setTodoExtractOpen, setTodoExtractInitial, setSttModalOpen, setShowViewerComments, setQualityCheckDocId, setVersionPanelDocId, setStep, setSelectedTemplate, setSelectedFiles, setInstructions, setCustomStructure, setDocumentInputs, setAiAssistEnabled, setAiAssistPrompt, setOutputFormat, setContractFormData, setFileSearch, setFileDeptFilter, setFileTypeFilter, setEditContent, setEditTitle, setDownloadFormat, setSelectedFont, resetModal, openCreateModal, toggleFile, canNext, inputFormatErrorLabels, handleGenerate, handleDelete, handleBulkDelete, handleDeleteAll, toggleDocSelect, toggleSelectAll, openVersionPanel, openDocModal, handleSave, handleSaveInputs, handleComplete, handleRevertToDraft, handleDownload, handleVersionDownload, handleViewerDownload, handleDownloadAiContext, handleViewerClose, handleDownloadGeneratedFile, handleDateInput, closeConfirm, startReuseDocument, openSearchFromDocument, uploadLocalFiles, setReferenceDocId, extractFieldsFromSources,
     handleVersionNew,
   };
 }

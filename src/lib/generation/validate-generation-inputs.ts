@@ -2,16 +2,14 @@ import { ApiError } from '@/lib/http/api-error';
 import { uuid } from '@/lib/attendance/date';
 import { validateDocumentInputs, type InputValidationResult } from '@/lib/documents/input-validation';
 import { inputFormKindOfTemplateId } from '@/lib/documents/resolve-input-form';
-import { isContractTemplate } from '@/lib/contract-fields';
+import { generationValidationFields } from '@/lib/documents/generation-input-rules';
 import type { TemplateFieldDefinition } from '@/lib/templates/template-schema';
 
 /**
  * 생성 API(POST /api/generate) 입력값 서버 검증 — 화면 검증만으로 끝내지 않는다(5대 원칙 3).
  * 형태(문자열 값 객체)·길이·키 개수·주간업무 표·견적 품목 구조는 문서 수정(PATCH)과 같은 validateDocumentInputs 로,
- * 필수값은 화면(use-documents-page canNext)과 같은 규칙 — 자동입력·AI 보강 칸 제외, 계약서 양식 제외.
- * 형식 규칙(금액·전화·선택지)은 생성 화면에 검사가 없어 보지 않는다 — 참조파일 자동입력('3,000,000원')·숨은 칸 값이
- * 화면에선 통과하고 서버에서만 막혀 고칠 수 없는 400이 됐다(12-07 리뷰). 형식은 문서 수정(PATCH)에서 지금처럼 검사.
- * 서버가 화면보다 엄격하면 정상 요청이 거부되므로 화면 규칙보다 넓히지 않는다.
+ * 필수값·형식(금액·전화·선택지, 보이는 칸만)은 화면 '다음' 버튼과 같은 공용 규칙(generation-input-rules) — 서버가 화면보다
+ * 엄격하면 고칠 수 없는 400이 된다. 참조파일 자동입력 값은 화면이 칸 형식에 맞춰 넣는다(normalizeExtractedValue).
  */
 
 const MAX_KEY_LENGTH = 100;
@@ -49,14 +47,7 @@ export function validateGenerationInputs(input: {
   fields: TemplateFieldDefinition[] | undefined;
   values: Record<string, string>;
 }): GenerationInputsViolation | null {
-  const skipRequired = isContractTemplate(input.templateName);
-  const fields = (input.fields ?? []).map((field) => ({
-    ...field,
-    required: Boolean(field.required) && !skipRequired && !field.autoFill && !field.aiAssist,
-    // 형식 규칙 끔(위 주석) — format·options 가 없으면 validateDocumentInputs 가 금액·전화·선택지를 보지 않는다
-    format: undefined,
-    options: undefined,
-  }));
+  const fields = generationValidationFields(input.fields, input.templateName);
   const result = validateDocumentInputs({ kind: inputFormKindOfTemplateId(input.templateId), fields }, input.values);
   if (result.valid) return null;
   return {

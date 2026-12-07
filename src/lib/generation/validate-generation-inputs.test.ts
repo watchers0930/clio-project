@@ -28,8 +28,9 @@ test('견적서: 정상 통과, 손상 품목·선택지 밖 부가세·필수 �
   const badItems = validateGenerationInputs({ templateId: quoteId, templateName: '견적서', fields: quote.bundle.fields, values: { ...ok, quote_items: '{x' } });
   assert.equal(badItems?.code, 'invalid_inputs');
   assert.ok(badItems?.invalidFields.some((f) => f.rule === 'quote-items'));
-  // 형식 규칙(선택지·전화)은 생성 화면에 검사가 없어 서버도 보지 않는다 — 참조파일 자동입력 값이 고칠 수 없는 400이 되던 회귀(12-07 리뷰)
-  assert.equal(validateGenerationInputs({ templateId: quoteId, templateName: '견적서', fields: quote.bundle.fields, values: { ...ok, vat_mode: '10%', recipient_contact: '+82 10-1234-5678' } }), null);
+  // 형식 규칙(선택지·전화)은 화면 '다음' 버튼과 같은 공용 규칙으로 서버도 본다(자동입력 값은 화면이 정리해 넣음)
+  const badFormat = validateGenerationInputs({ templateId: quoteId, templateName: '견적서', fields: quote.bundle.fields, values: { ...ok, vat_mode: '10%', recipient_contact: '+82 10-1234-5678' } });
+  assert.deepEqual(badFormat?.invalidFields.map((f) => f.rule).sort(), ['phone', 'select']);
   const missing = validateGenerationInputs({ templateId: quoteId, templateName: '견적서', fields: quote.bundle.fields, values: { ...ok, recipient_name: ' ' } });
   assert.match(missing?.error ?? '', /필수 입력값.*수신처/);
 });
@@ -76,13 +77,15 @@ test('빌트인 양식 전부: 기본값만 채운 입력 + 필수 수동 칸 �
   }
 });
 
-test('참조파일 자동입력 금액(\'3,000,000원\')·숨은 칸 값도 생성은 막지 않는다', () => {
+test('형식 규칙은 보이는 칸만 — 숨은 칸의 잘못된 값으로는 거부하지 않는다, 선택지 앞뒤 공백 무시', () => {
   const fields: TemplateFieldDefinition[] = [
-    { key: 'salary', label: '임금액', type: 'text', format: 'currency' },
-    { key: 'kind', label: '구분', type: 'select', options: ['A', 'B'] },
+    { key: 'kind', label: '구분', type: 'select', options: [' A', 'B '] },
     { key: 'hidden_phone', label: '숨은 연락처', type: 'text', format: 'phone', showWhen: { field: 'kind', equals: 'B' } },
+    { key: 'salary', label: '임금액', type: 'text', format: 'currency' },
   ];
-  assert.equal(validateGenerationInputs({ templateId: 'c', templateName: '사용자 양식', fields, values: { salary: '3,000,000원', kind: 'C', hidden_phone: '114' } }), null);
+  assert.equal(validateGenerationInputs({ templateId: 'c', templateName: '사용자 양식', fields, values: { kind: 'A', hidden_phone: '114', salary: '3000000' } }), null);
+  const v = validateGenerationInputs({ templateId: 'c', templateName: '사용자 양식', fields, values: { kind: 'B', hidden_phone: '114', salary: '3,000,000원' } });
+  assert.deepEqual(v?.invalidFields.map((f) => f.key).sort(), ['hidden_phone', 'salary']);
 });
 
 
