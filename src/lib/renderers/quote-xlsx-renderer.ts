@@ -25,13 +25,19 @@ const THIN: Partial<Borders> = {
 
 type CellValue = string | number | null | { formula: string; result: string | number };
 
-function put(ws: Worksheet, range: string, value: CellValue, style: { bold?: boolean; size?: number; align?: 'left' | 'center' | 'right'; fill?: boolean; numFmt?: string; border?: boolean } = {}): Cell {
+function put(ws: Worksheet, range: string, value: CellValue, style: { bold?: boolean; size?: number; align?: 'left' | 'center' | 'right'; fill?: boolean; numFmt?: string; border?: boolean; singleLine?: boolean } = {}): Cell {
   const [start] = range.split(':');
   if (range.includes(':')) ws.mergeCells(range);
   const cell = ws.getCell(start);
   cell.value = typeof value === 'string' ? clip(value) : value;
   cell.font = { name: FONT, size: style.size ?? 10, bold: style.bold };
-  cell.alignment = { horizontal: style.align ?? 'left', vertical: 'middle', wrapText: true };
+  const horizontal = style.align ?? 'left';
+  // 엑셀엔 칸 안쪽 여백이 없다 — 왼쪽·오른쪽 정렬 칸은 들여쓰기 1로 테두리에서 띄운다(가운데 정렬은 들여쓰기 무시).
+  // singleLine: 줄바꿈 없이 한 줄, 넘치면 글자를 줄여 맞춘다
+  cell.alignment = {
+    horizontal, vertical: 'middle', indent: horizontal === 'center' ? 0 : 1,
+    ...(style.singleLine ? { wrapText: false, shrinkToFit: true } : { wrapText: true }),
+  };
   if (style.fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEAD_FILL } };
   if (style.numFmt) cell.numFmt = style.numFmt;
   if (style.border) {
@@ -153,7 +159,8 @@ export async function renderQuoteXlsx(params: {
   // Excel 은 열 때 수식을 다시 계산(저장 결과와 같아야 정상)
   workbook.calcProperties.fullCalcOnLoad = true;
   const ws = workbook.addWorksheet('견적서');
-  ws.columns = [5, 24, 14, 8, 13, 14, 12, 14].map((width) => ({ width }));
+  // H 는 대표자 이름·(인)·직인이 한 줄에 들어가게 16
+  ws.columns = [5, 24, 14, 8, 13, 14, 12, 16].map((width) => ({ width }));
 
   // 제목
   put(ws, 'A1:H1', '견 적 서', { bold: true, size: 20, align: 'center' });
@@ -176,8 +183,9 @@ export async function renderQuoteXlsx(params: {
   const value = (range: string, text: string) => put(ws, range, text, { border: true });
   label('E3', '등록번호'); value('F3:H3', v.business_registration_no ?? '');
   label('E4', '상호'); value('F4', v.supplier_name ?? ''); label('G4', '대표자');
-  // 오른쪽 정렬 — '(인)'이 칸 오른쪽 끝(직인 자리)에 오고 대표자 이름은 직인에 가리지 않는다
-  put(ws, 'H4', `${v.representative_name ?? ''}         (인)`, { align: 'right', border: true });
+  // 가운데 정렬·한 줄 — 직인은 아래에서 '(인)' 위에 놓는다
+  const repText = `${v.representative_name ?? ''}    (인)`;
+  put(ws, 'H4', repText, { align: 'center', border: true, singleLine: true });
   label('E5', '주소'); value('F5:H5', v.company_address ?? '');
   label('E6', '업태'); value('F6', v.business_type ?? ''); label('G6', '종목'); value('H6', v.business_item ?? '');
   label('E7', '담당자'); value('F7', v.author ?? ''); label('G7', '연락처'); value('H7', v.company_phone_display ?? '');
@@ -191,11 +199,16 @@ export async function renderQuoteXlsx(params: {
   const sealMime = params.sealBuffer ? detectImageMime(params.sealBuffer) : null;
   if (params.sealBuffer && (sealMime === 'image/png' || sealMime === 'image/jpeg')) {
     const imageId = workbook.addImage({ buffer: params.sealBuffer as unknown as ArrayBuffer, extension: sealMime === 'image/png' ? 'png' : 'jpeg' });
-    // H4(0부터 셈: 열 7·행 3) 오른쪽 끝 '(인)' 위. 소수 열 위치(col: 7.5)는 exceljs 가 기본 열 너비로 환산해
-    // 넓힌 열에서 왼쪽으로 쏠린다(12-07 실측) → EMU(1px=9525) 오프셋으로 직접 놓는다. 열 14자 ≈ 103px, 행 40pt ≈ 53px
+    // H4(0부터 셈: 열 7·행 3) 가운데 정렬 글의 '(인)' 위. 소수 열 위치(col: 7.5)는 exceljs 가 기본 열 너비로 환산해
+    // 넓힌 열에서 왼쪽으로 쏠린다(12-07 실측) → EMU(1px=9525) 오프셋으로 직접 놓는다.
+    // 열 16자 ≈ 117px, 행 40pt ≈ 53px, 10pt 글자 폭 ≈ 표시 폭 1당 6.5px, '(인)' 폭 ≈ 21px
     const EMU = 9525;
+    const CELL_PX = 117;
+    const textPx = displayWidth(repText) * 6.5;
+    const inCenter = (CELL_PX + textPx) / 2 - 10.5;
+    const left = Math.min(CELL_PX - 40, Math.max(0, Math.round(inCenter - 20)));
     ws.addImage(imageId, {
-      tl: { nativeCol: 7, nativeColOff: (103 - 40) * EMU, nativeRow: 3, nativeRowOff: 6 * EMU },
+      tl: { nativeCol: 7, nativeColOff: left * EMU, nativeRow: 3, nativeRowOff: 6 * EMU },
       ext: { width: 40, height: 40 },
     } as unknown as Parameters<Worksheet['addImage']>[1]);
   }
