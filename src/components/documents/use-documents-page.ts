@@ -162,6 +162,7 @@ export function useDocumentsPage() {
     const templateId = params.get('template');
     const initialInstructions = params.get('instructions');
     const versionOf = params.get('versionOf');
+    const requestedOpenDocId = params.get('openDoc');
     const requestedOriginDocumentId = params.get('originDocumentId');
     const requestedOriginContext = params.get('originContext');
     const contextTitle = params.get('contextTitle');
@@ -189,7 +190,15 @@ export function useDocumentsPage() {
       else setStep(1);
     }
 
-    // ?openDoc= 는 값이 바뀔 때마다 처리해야 해서 별도(use-open-doc-param.ts)
+    if (requestedOpenDocId) {
+      const targetDoc = docs.find((doc) => doc.id === requestedOpenDocId);
+      if (targetDoc) {
+        openDocModal(targetDoc);
+        params.delete('openDoc');
+        const nextQuery = params.toString();
+        router.replace(nextQuery ? `/documents?${nextQuery}` : '/documents');
+      }
+    }
 
     const relatedDocId = versionOf || requestedOriginDocumentId;
     if (contextTitle) {
@@ -200,7 +209,7 @@ export function useDocumentsPage() {
     }
 
     setInitializedFromQuery(true);
-  }, [initializedFromQuery, sourceFiles, sourceFilesLoaded, loading, docs]);
+  }, [initializedFromQuery, sourceFiles, sourceFilesLoaded, loading, docs, router, openDocModal]);
 
   // 근태 '휴가원 작성' 진입(F02): 템플릿 ID 대신 templateName으로 들어오므로
   // 로드된 템플릿에서 이름으로 실제 ID를 찾아 선택하고, 신청 내용을 문서 입력에
