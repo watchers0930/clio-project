@@ -1,6 +1,6 @@
 {
   "name": "clio-project",
-  "version": "7.123.0",
+  "version": "7.124.0",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
