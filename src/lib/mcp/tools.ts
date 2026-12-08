@@ -10,7 +10,7 @@ import { createMemo, MEMO_LIMITS, memoInputSchema, parseMemoInput } from '@/lib/
 import { embedMemo } from '@/lib/memos/memo-embedding';
 import { runAiTask } from '@/lib/http/ai-budget-context';
 import { consumeBudget } from '@/lib/http/rate-limit';
-const instructions = '먼저 autolog_list로 이번 주 항목을 보고 같은 작업의 task_key를 재사용하세요. project에는 작업한 프로젝트명(예: 베스트라·MINTEQ·클리오, 40자 이내)을 넣고 주간업무는 프로젝트별로 묶이니 같은 프로젝트는 늘 같은 이름으로 쓰세요. 제목에는 프로젝트명을 넣지 말고 결과 중심으로 2줄(60자) 이내로 요약하고 부가 설명(content)은 넣지 마세요(문서에 쓰이지 않음), 진행률은 쓰지 않으니 넣지 마세요. 커밋 접두어·파일 경로·비밀값·사람 이름은 넣지 마세요.';
+const instructions = '먼저 autolog_list로 이번 주 항목을 보고 같은 작업의 task_key를 재사용하세요. project에는 작업한 프로젝트명(예: 베스트라·MINTEQ·클리오, 40자 이내)을 넣고 주간업무는 프로젝트별로 묶이니 같은 프로젝트는 늘 같은 이름으로 쓰세요. 제목에는 프로젝트명과 "운영 반영·배포·적용 완료" 같은 진행 상태 꼬리말을 넣지 말고 한 일 중심으로 2줄(60자) 이내로 요약하고 부가 설명(content)은 넣지 마세요(문서에 쓰이지 않음), 진행률은 쓰지 않으니 넣지 마세요. 커밋 접두어·파일 경로·비밀값·사람 이름은 넣지 마세요.';
 // 응답 = 항목별 한국어 요약 + 구조 데이터(설계 §21 R6)
 async function result<T>(call: () => Promise<T>, summarize: (data: T) => string) {
   try {
