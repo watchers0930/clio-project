@@ -58,20 +58,32 @@ export function useDocumentDeletion({
     if (failed.length > 0) toast.error(summarizeDeleteFailures(failed.map((r) => r.error), '문서를'));
   };
 
-  const handleBulkDelete = () => {
-    const count = selectedDocIds.size;
-    if (count === 0) return;
-    openConfirm(`${count}개 문서 삭제`, '선택된 문서를 모두 삭제합니다. 이 작업은 되돌릴 수 없습니다.', async () => {
+  // 선택·삭제는 '지금 보이는 문서(종류·작성자 탭)'만 대상 — 탭으로 거른 뒤 전체 삭제가 숨은 다른 사람 문서까지 지우지 않게.
+  // visibleIds 를 안 주면 목록 전체
+  const visibleSelection = (visibleIds?: string[]) => {
+    const visible = new Set(visibleIds ?? docs.map((doc) => doc.id));
+    return Array.from(selectedDocIds).filter((id) => visible.has(id));
+  };
+
+  const handleBulkDelete = (visibleIds?: string[]) => {
+    const ids = visibleSelection(visibleIds);
+    if (ids.length === 0) return;
+    openConfirm(`${ids.length}개 문서 삭제`, '선택된 문서를 모두 삭제합니다. 이 작업은 되돌릴 수 없습니다.', async () => {
       closeConfirm();
-      await deleteMany(Array.from(selectedDocIds));
+      await deleteMany(ids);
     });
   };
 
-  const handleDeleteAll = () => {
-    if (docs.length === 0) return;
-    openConfirm(`전체 ${docs.length}개 문서 삭제`, '모든 문서를 삭제합니다. 이 작업은 되돌릴 수 없습니다.', async () => {
+  const handleDeleteAll = (visibleIds?: string[], scopeLabel?: string) => {
+    const ids = visibleIds ?? docs.map((doc) => doc.id);
+    if (ids.length === 0) return;
+    const title = scopeLabel ? `${scopeLabel} ${ids.length}개 문서 삭제` : `전체 ${ids.length}개 문서 삭제`;
+    const description = scopeLabel
+      ? `지금 보이는 '${scopeLabel}' 문서만 삭제합니다. 이 작업은 되돌릴 수 없습니다.`
+      : '모든 문서를 삭제합니다. 이 작업은 되돌릴 수 없습니다.';
+    openConfirm(title, description, async () => {
       closeConfirm();
-      await deleteMany(docs.map((doc) => doc.id));
+      await deleteMany(ids);
     });
   };
 
@@ -81,7 +93,12 @@ export function useDocumentDeletion({
     else next.add(id);
     return next;
   });
-  const toggleSelectAll = () => setSelectedDocIds(selectedDocIds.size === docs.length ? new Set() : new Set(docs.map((doc) => doc.id)));
+  // 보이는 문서가 다 선택돼 있으면 해제, 아니면 보이는 문서만 선택(다른 탭에서 고른 것은 풀린다)
+  const toggleSelectAll = (visibleIds?: string[]) => {
+    const ids = visibleIds ?? docs.map((doc) => doc.id);
+    const allSelected = ids.length > 0 && ids.every((id) => selectedDocIds.has(id));
+    setSelectedDocIds(allSelected ? new Set() : new Set(ids));
+  };
 
   return {
     handleDelete,

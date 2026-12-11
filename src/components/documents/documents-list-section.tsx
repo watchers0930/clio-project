@@ -1,15 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { EmptyState } from '@/components/ui';
 import type { DocumentItem } from '@/components/documents/page-types';
 import { pickDownloadFormat } from '@/components/documents/use-download-formats';
+import { useDocumentListTabs } from '@/components/documents/use-document-list-tabs';
+import { ALL_TAB, UNKNOWN_AUTHOR } from '@/lib/documents/document-list-tabs';
 
 interface DocumentsListSectionProps {
   docs: DocumentItem[];
   selectedDocIds: Set<string>;
   statusDot: Record<string, string>;
-  onToggleSelectAll: () => void;
-  onBulkDelete: () => void;
-  onDeleteAll: () => void;
+  /** 아래 셋은 지금 보이는 문서(종류·작성자 탭) id 만 받는다 */
+  onToggleSelectAll: (visibleIds: string[]) => void;
+  onBulkDelete: (visibleIds: string[]) => void;
+  onDeleteAll: (visibleIds: string[], scopeLabel?: string) => void;
   onToggleDocSelect: (id: string) => void;
   onOpenDocument: (doc: DocumentItem) => void;
   onDownload: (doc: DocumentItem) => void;
@@ -18,9 +21,6 @@ interface DocumentsListSectionProps {
   onDelete: (id: string) => void;
   onOpenCreate: () => void;
 }
-
-const ALL_TAB = '전체';
-
 
 export function DocumentsListSection({
   docs,
@@ -37,28 +37,19 @@ export function DocumentsListSection({
   onDelete,
   onOpenCreate,
 }: DocumentsListSectionProps) {
-  const [activeType, setActiveType] = useState<string>(ALL_TAB);
-
-  // 문서 종류(템플릿)별 개수 집계
-  const typeCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const d of docs) {
-      const key = d.template || '기타';
-      map.set(key, (map.get(key) ?? 0) + 1);
-    }
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
-  }, [docs]);
+  // 종류 > 작성자 탭 — 선택·삭제도 여기서 보이는 문서만 대상으로 한다
+  const tabs = useDocumentListTabs(docs);
+  const visibleIds = useMemo(() => tabs.visible.map((d) => d.id), [tabs.visible]);
+  const selectedVisibleCount = visibleIds.filter((id) => selectedDocIds.has(id)).length;
+  const scopeLabel = tabs.isFiltered
+    ? [tabs.category, tabs.author].filter((label) => label !== ALL_TAB).join(' · ')
+    : undefined;
 
   // 행마다 실제로 받게 될 포맷(handleDownload와 같은 규칙). 판정이 입력값 주석 JSON을 파싱하므로
   // 목록(docs)이 바뀔 때만 계산한다 — 탭 전환·선택 체크 등 재렌더마다 반복하지 않게
   const downloadLabels = useMemo(
     () => new Map(docs.map((d) => [d.id, pickDownloadFormat(d).toUpperCase()])),
     [docs],
-  );
-
-  const filteredDocs = useMemo(
-    () => (activeType === ALL_TAB ? docs : docs.filter((d) => (d.template || '기타') === activeType)),
-    [docs, activeType],
   );
 
   if (docs.length === 0) {
@@ -83,35 +74,44 @@ export function DocumentsListSection({
           <label className="flex items-center whitespace-nowrap text-[12px] text-foreground-secondary cursor-pointer">
             <input
               type="checkbox"
-              checked={docs.length > 0 && selectedDocIds.size === docs.length}
-              onChange={onToggleSelectAll}
+              checked={visibleIds.length > 0 && selectedVisibleCount === visibleIds.length}
+              onChange={() => onToggleSelectAll(visibleIds)}
               className="shrink-0 rounded border-border accent-[#0071e3] cursor-pointer"
               style={{ width: 16, height: 16, marginRight: 7 }}
             />
             전체 선택
           </label>
-          {selectedDocIds.size > 0 && (
-            <button onClick={onBulkDelete} className="px-3.5 py-2 rounded-xl text-[13px] text-danger border border-danger hover:bg-red-50 transition-colors">
-              선택 삭제 ({selectedDocIds.size})
+          {selectedVisibleCount > 0 && (
+            <button onClick={() => onBulkDelete(visibleIds)} className="px-3.5 py-2 rounded-xl text-[13px] text-danger border border-danger hover:bg-red-50 transition-colors">
+              선택 삭제 ({selectedVisibleCount})
             </button>
           )}
-          <button onClick={onDeleteAll} className="px-3.5 py-2 rounded-xl text-[13px] text-foreground-secondary border border-border hover:bg-surface-secondary transition-colors">
-            전체 삭제
+          <button onClick={() => onDeleteAll(visibleIds, scopeLabel)} className="px-3.5 py-2 rounded-xl text-[13px] text-foreground-secondary border border-border hover:bg-surface-secondary transition-colors">
+            {scopeLabel ? `보이는 ${visibleIds.length}개 삭제` : '전체 삭제'}
           </button>
         </div>
       </div>
 
-      {/* 종류별 탭 */}
-      <div className="mt-4 flex items-center gap-2 overflow-x-auto pb-1">
-        <TypeTab label={ALL_TAB} count={docs.length} active={activeType === ALL_TAB} onClick={() => setActiveType(ALL_TAB)} />
-        {typeCounts.map(([type, count]) => (
-          <TypeTab key={type} label={type} count={count} active={activeType === type} onClick={() => setActiveType(type)} />
+      {/* 종류 탭 */}
+      <div className="mt-4 flex items-center gap-2 overflow-x-auto pb-1" role="tablist" aria-label="문서 종류">
+        <TypeTab label={ALL_TAB} count={docs.length} active={tabs.category === ALL_TAB} onClick={() => tabs.selectCategory(ALL_TAB)} />
+        {tabs.categoryTabs.map((tab) => (
+          <TypeTab key={tab.label} label={tab.label} count={tab.count} active={tabs.category === tab.label} onClick={() => tabs.selectCategory(tab.label)} />
+        ))}
+      </div>
+
+      {/* 작성자 탭 — 고른 종류 안의 작성자만 */}
+      <div className="mt-2 flex items-center gap-2 overflow-x-auto pb-1" role="tablist" aria-label="작성자">
+        <span className="shrink-0 text-[12px] text-foreground-secondary" style={{ marginRight: 2 }}>작성자</span>
+        <TypeTab label={ALL_TAB} count={tabs.inCategoryCount} active={tabs.author === ALL_TAB} onClick={() => tabs.selectAuthor(ALL_TAB)} small />
+        {tabs.authorTabs.map((tab) => (
+          <TypeTab key={tab.label} label={tab.label} count={tab.count} active={tabs.author === tab.label} onClick={() => tabs.selectAuthor(tab.label)} small />
         ))}
       </div>
 
       {/* 리스트 */}
       <div className="mt-3 flex flex-col gap-2">
-        {filteredDocs.map((doc) => {
+        {tabs.visible.map((doc) => {
           const dotColor = statusDot[doc.status] ?? '#7C8494';
           const isSelected = selectedDocIds.has(doc.id);
 
@@ -137,8 +137,8 @@ export function DocumentsListSection({
                 <p className="truncate text-[13.5px] font-semibold text-foreground">{doc.title}</p>
                 <p className="mt-0.5 truncate text-[11px] text-foreground-secondary">
                   <span style={{ color: dotColor }}>{doc.status}</span>
-                  {' · '}{doc.template}
-                  {' · '}{doc.author ?? '작성자 미상'}
+                  {' · '}{doc.category ?? doc.template}
+                  {' · '}{doc.author ?? UNKNOWN_AUTHOR}
                   {' · '}{doc.createdAt}
                   {doc.sourceCount > 0 ? ` · 소스 ${doc.sourceCount}개` : ''}
                   {(doc.versionNumber ?? 1) > 1 ? ` · v${doc.versionNumber}` : ''}
@@ -161,16 +161,19 @@ export function DocumentsListSection({
   );
 }
 
-function TypeTab({ label, count, active, onClick }: { label: string; count: number; active: boolean; onClick: () => void }) {
+function TypeTab({ label, count, active, onClick, small }: { label: string; count: number; active: boolean; onClick: () => void; small?: boolean }) {
+  // small = 작성자 줄 — 종류 줄보다 한 단계 작게, 선택 색은 테두리로 구분
+  const activeStyle = small ? 'border border-[#2E6FF2] bg-[#2E6FF2]/10 text-[#2E6FF2]' : 'bg-[#2E6FF2] text-white';
+  const idleStyle = small ? 'border border-border bg-white text-foreground-secondary hover:bg-surface-secondary' : 'bg-surface-secondary text-foreground-secondary hover:bg-border/50';
   return (
     <button
+      role="tab"
+      aria-selected={active}
       onClick={onClick}
-      className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-medium transition-colors ${
-        active ? 'bg-[#2E6FF2] text-white' : 'bg-surface-secondary text-foreground-secondary hover:bg-border/50'
-      }`}
+      className={`shrink-0 rounded-full font-medium transition-colors ${small ? 'px-3 py-1 text-[11.5px]' : 'px-3.5 py-1.5 text-[12px]'} ${active ? activeStyle : idleStyle}`}
     >
       {label}
-      <span className={`ml-1.5 ${active ? 'text-white/80' : 'text-foreground-secondary/70'}`}>{count}</span>
+      <span className={`ml-1.5 ${active ? (small ? 'text-[#2E6FF2]/70' : 'text-white/80') : 'text-foreground-secondary/70'}`}>{count}</span>
     </button>
   );
 }

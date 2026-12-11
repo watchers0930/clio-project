@@ -3,6 +3,8 @@ export interface DocumentItem {
   title: string;
   template: string;
   templateId?: string | null;
+  /** 목록 '종류' 탭 이름(표시 전용, 서버가 공용 양식 판정으로 정함). 판정·다운로드는 template 을 쓴다 */
+  category?: string;
   /** 처음 만든 사람 이름(없으면 null) */
   author?: string | null;
   createdAt: string;

@@ -25,6 +25,7 @@ import { resolveDocumentLinks } from '@/lib/documents/document-links';
 import { buildDocumentInsertPayload, loadSourceChunksFromFiles } from '@/app/api/generate/route-helpers';
 import { kstDateStr, kstDateFromISO } from '@/lib/utils/date-kst';
 import { composeInputsContent } from '@/lib/documents/embedded-inputs';
+import { documentCategoryLabel } from '@/lib/documents/document-list-tabs';
 
 export const maxDuration = 60;
 
@@ -119,6 +120,8 @@ export async function GET(request: NextRequest) {
         id: d.id,
         title: d.title,
         template: tmplJoin?.name ?? '기본',
+        // 목록 '종류' 탭 표시 전용 — 빌트인 양식은 조인 이름이 비어 위 template 이 '기본'이 되므로 공용 양식 판정으로 정한다
+        category: documentCategoryLabel(d, tmplJoin?.name),
         templateId: d.template_id ?? null,
         // 처음 만든 사람(버전 묶음의 첫 문서 기준) — ceo·admin 처럼 여러 계정이 같은 목록을 볼 때 누가 만들었는지 구분한다.
         // 첫 문서가 권한 밖이면 지금 보이는 문서의 작성자로 대신한다
