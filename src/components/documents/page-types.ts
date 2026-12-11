@@ -3,6 +3,8 @@ export interface DocumentItem {
   title: string;
   template: string;
   templateId?: string | null;
+  /** 처음 만든 사람 이름(없으면 null) */
+  author?: string | null;
   createdAt: string;
   status: '초안' | '완료';
   sourceCount: number;

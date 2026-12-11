@@ -138,6 +138,7 @@ export function DocumentsListSection({
                 <p className="mt-0.5 truncate text-[11px] text-foreground-secondary">
                   <span style={{ color: dotColor }}>{doc.status}</span>
                   {' · '}{doc.template}
+                  {' · '}{doc.author ?? '작성자 미상'}
                   {' · '}{doc.createdAt}
                   {doc.sourceCount > 0 ? ` · 소스 ${doc.sourceCount}개` : ''}
                   {(doc.versionNumber ?? 1) > 1 ? ` · v${doc.versionNumber}` : ''}

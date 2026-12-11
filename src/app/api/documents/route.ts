@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
 
     let query = createAdminSupabaseClient()
       .from('documents')
-      .select('*, templates:template_id(name), version_number, parent_id, origin_document_id, origin_context, output_format')
+      .select('*, templates:template_id(name), author:created_by(name), version_number, parent_id, origin_document_id, origin_context, output_format')
       .order('created_at', { ascending: false });
 
     if (status) {
@@ -79,6 +79,7 @@ export async function GET(request: NextRequest) {
       origin_context?: string | null;
       output_format?: string | null;
       templates?: { name: string } | null;
+      author?: { name: string | null } | null;
     };
 
     const documentRows = (rows ?? []) as DocumentListRow[];
@@ -119,6 +120,9 @@ export async function GET(request: NextRequest) {
         title: d.title,
         template: tmplJoin?.name ?? '기본',
         templateId: d.template_id ?? null,
+        // 처음 만든 사람(버전 묶음의 첫 문서 기준) — ceo·admin 처럼 여러 계정이 같은 목록을 볼 때 누가 만들었는지 구분한다.
+        // 첫 문서가 권한 밖이면 지금 보이는 문서의 작성자로 대신한다
+        author: (rowsById.get(d.parent_id ?? '') ?? d).author?.name ?? d.author?.name ?? null,
         createdAt: kstDateFromISO(d.created_at),
         status: documentStatusLabel(d.status),
         sourceCount: d.source_file_ids?.length ?? 0,
