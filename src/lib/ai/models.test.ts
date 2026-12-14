@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AI_TASKS, chatParams, responsesParams, REASONING_HEADROOM_TOKENS } from './models';
+import { AI_TASKS, chatParams, responsesParams, sdkParams, REASONING_HEADROOM_TOKENS } from './models';
 
 test('추론이 켜진 작업은 max_completion_tokens 에 여유분을 더하고 temperature 를 넣지 않는다(솔은 기본값만 허용)', () => {
   const p = chatParams('analysis', { maxOutput: 1000, temperature: 0.2 });
@@ -19,6 +19,18 @@ test('Responses API 는 이름이 다르다(reasoning.effort·max_output_tokens)
   assert.deepEqual(p, { model: 'gpt-6-luna', reasoning: { effort: 'none' }, max_output_tokens: 16000 });
   assert.equal('reasoning_effort' in p, false);
   assert.equal('max_completion_tokens' in p, false);
+});
+
+test('AI SDK 옵션은 추론을 강제하고 추론 강도를 넘긴다(@ai-sdk/openai 3.0.48 은 gpt-6 를 추론 모델로 못 알아봐 빼면 강도가 전송되지 않는다)', () => {
+  for (const task of Object.keys(AI_TASKS) as (keyof typeof AI_TASKS)[]) {
+    const p = sdkParams(task, { maxOutput: 1000 });
+    assert.deepEqual(p.providerOptions, { openai: { forceReasoning: true, reasoningEffort: AI_TASKS[task].effort } });
+    assert.equal(p.maxOutputTokens, 1000 + (AI_TASKS[task].effort === 'none' ? 0 : REASONING_HEADROOM_TOKENS));
+  }
+});
+
+test('표 불변식: 솔은 추론 강도 none 을 받지 않는다(12-14 실측 400)', () => {
+  for (const [task, v] of Object.entries(AI_TASKS)) if (v.model.includes('-sol')) assert.notEqual(v.effort, 'none', task);
 });
 
 const root = path.resolve(__dirname, '../../..');

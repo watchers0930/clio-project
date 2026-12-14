@@ -177,6 +177,8 @@ ${feedbackList}
         messages: [{ role: 'user', content: prompt }],
       });
 
+      // 출력 상한에 걸려 잘린 섹션을 새 버전으로 저장하지 않는다(추론 토큰도 상한을 쓴다)
+      if (completion.choices[0]?.finish_reason === 'length') throw new Error('ai_output_truncated');
       const newSectionContent = completion.choices[0]?.message?.content?.trim() ?? '';
       if (!newSectionContent) return NextResponse.json({ success: false, error: 'AI 생성 실패' }, { status: 500 });
 
@@ -211,6 +213,8 @@ ${feedbackList}
         messages: [{ role: 'user', content: prompt }],
       });
 
+      // 출력 상한에 걸려 잘린 섹션을 새 버전으로 저장하지 않는다(추론 토큰도 상한을 쓴다)
+      if (completion.choices[0]?.finish_reason === 'length') throw new Error('ai_output_truncated');
       const newSectionContent = completion.choices[0]?.message?.content?.trim() ?? '';
       if (!newSectionContent) return NextResponse.json({ success: false, error: 'AI 생성 실패' }, { status: 500 });
 

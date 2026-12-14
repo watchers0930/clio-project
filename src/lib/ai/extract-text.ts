@@ -150,6 +150,7 @@ async function extractPdfOcr(buffer: ArrayBuffer): Promise<string> {
       ],
     });
 
+    if (response.status === 'incomplete') console.warn('[extract-pdf-ocr] 출력 상한에 걸려 일부만 읽음', response.incomplete_details?.reason);
     const text = response.output_text ?? '';
     console.log(`[extract-pdf-ocr] OCR 성공: ${text.length}자`);
     return text;

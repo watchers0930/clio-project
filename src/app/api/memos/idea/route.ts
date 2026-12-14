@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
 
     const openai = getOpenAI();
     const stream = await openai.chat.completions.create({
-      ...chatParams('analysis', { maxOutput: 1000, temperature: 0.7 }),
+      ...chatParams('chat', { maxOutput: 1000, temperature: 0.7 }), // 스트리밍 — 추론 강도 low 로 첫 글자 지연을 줄인다
       stream: true,
       messages: [
         {

@@ -96,7 +96,7 @@ export async function analyzeContractRisk(
   const openai = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 150_000); // 150초 — 솔(analysis)은 이 분석에 약 47초(12-14 실측), 라우트 maxDuration 300
+  const timeoutId = setTimeout(() => controller.abort(), 120_000); // 120초 — 솔(analysis)은 이 분석에 약 47초(12-14 실측). 스캔 PDF OCR(앞 단계)과 합쳐 라우트 300초 안에
 
   let parsed: RiskResult;
   try {

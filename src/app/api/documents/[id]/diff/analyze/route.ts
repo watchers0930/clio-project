@@ -167,7 +167,7 @@ export async function POST(
     async start(controller) {
       try {
         const completion = await getOpenAI().chat.completions.create({
-          ...chatParams('analysis', { maxOutput: 2000 }),
+          ...chatParams('chat', { maxOutput: 2000 }), // 스트리밍 — 추론 강도 low 로 첫 글자 지연을 줄인다
           stream: true,
           messages: [
             { role: 'system', content: buildSystemPrompt(contractType) },

@@ -183,7 +183,8 @@ export async function POST(request: NextRequest) {
   const userPrompt = `다음 공문서를 검토하십시오.\n\n--- 문서 시작 ---\n${truncatedContent}\n--- 문서 끝 ---\n\nJSON 형식으로 결과를 반환하십시오.`;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15_000);
+  // 120초 — 솔(analysis)은 출력이 gpt-4o 보다 느리다(12-14 실측 약 77 토큰/초, 계약 분석 47초). 15초면 대부분 끊긴다(독립 검토 H1)
+  const timeoutId = setTimeout(() => controller.abort(), 120_000);
 
   let parsed: QualityCheckResult;
   try {

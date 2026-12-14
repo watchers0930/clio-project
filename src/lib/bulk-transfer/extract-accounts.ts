@@ -147,7 +147,7 @@ export async function extractAccountsFromPdf(buffer: ArrayBuffer, mimeType: stri
       : { type: 'input_image' as const, image_url: `data:${mimeType};base64,${base64}`, detail: 'high' as const };
 
     const response = await client.responses.create({
-      ...responsesParams('analysis', { maxOutput: 16000 }),
+      ...responsesParams('analysis', { maxOutput: 3000 }), // 계좌 목록 JSON — 상한을 크게 두면 이상 출력 때 시간·과금만 는다
       input: [{ role: 'user', content: [filePart, { type: 'input_text', text: INSTRUCTION }] }],
     });
 

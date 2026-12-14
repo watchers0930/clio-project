@@ -167,7 +167,8 @@ export async function POST(request: NextRequest) {
       messages,
     });
 
-    const answer = completion.choices[0]?.message?.content ?? '답변을 생성할 수 없습니다.';
+    // 빈 문자열도 안내 문구로(추론 모델이 출력 상한을 추론에 다 쓰면 content 가 '' 로 온다)
+    const answer = completion.choices[0]?.message?.content?.trim() || '답변을 생성할 수 없습니다.';
 
     return NextResponse.json({ answer, sourceFileIds });
   } catch (err) {
