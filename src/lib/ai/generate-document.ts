@@ -4,7 +4,6 @@
  */
 
 import { generateText } from 'ai';
-import { openai } from '@/lib/ai/budgeted-models';
 import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { isWorklogTemplateName } from '@/lib/templates/worklog';
 import { isProposalTemplateName } from '@/lib/templates/proposal';
@@ -13,6 +12,7 @@ import { isEmploymentCertificateTemplateName } from '@/lib/templates/employment-
 import { isApprovalRequestTemplateName } from '@/lib/templates/approval-request';
 import { generateBusinessPlanBySections, generateProposalBySections } from './generate-sectioned';
 import { buildDocumentPrompt } from './build-document-prompt';
+import { sdkParams } from '@/lib/ai/models';
 
 export async function generateDocumentContent(params: {
   templateName: string;
@@ -130,14 +130,10 @@ export async function generateDocumentContent(params: {
     documentInputs,
   });
 
-  const model = openai('gpt-4o');
-
   const { text } = await generateText({ maxRetries: 0,
-    model,
+    ...sdkParams('longform', { maxOutput: isProposalTemplate ? 16000 : 12000 }),
     system: systemPrompt,
     prompt: userPrompt,
-    maxOutputTokens: isProposalTemplate ? 16000 : 12000,
-    temperature: 0.2,
   });
 
   let result = text.trim();

@@ -5,6 +5,7 @@ import OpenAI from 'openai';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
+import { chatParams } from '@/lib/ai/models';
 
 let _openai: OpenAI | null = null;
 function getOpenAI(): OpenAI {
@@ -52,11 +53,9 @@ ${ideaText}
 { "items": [ { "title": "할일 제목", "priority": "high" | "medium" | "low" }, ... ] }`;
 
     const res = await openai.chat.completions.create({
-      model: 'gpt-4o',
+      ...chatParams('mechanical', { maxOutput: 800, temperature: 0.3 }),
       messages: [{ role: 'user', content: prompt }],
       response_format: { type: 'json_object' },
-      temperature: 0.3,
-      max_tokens: 800,
     });
 
     const raw = res.choices[0]?.message?.content ?? '{"items":[]}';

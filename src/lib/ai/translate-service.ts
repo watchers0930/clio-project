@@ -2,6 +2,7 @@ import { budgetedFetch } from '@/lib/http/ai-budget-context';
 import OpenAI from 'openai';
 
 import { TRANSLATE_LANGS, MAX_TRANSLATE_LENGTH } from './translate';
+import { chatParams } from '@/lib/ai/models';
 const CHUNK_SIZE = 2500;
 
 /**
@@ -50,9 +51,7 @@ export async function translateText(text: string, targetLang: string): Promise<s
   const translatedChunks = await Promise.all(
     chunks.map(async (chunk) => {
       const completion = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        temperature: 0,
-        max_tokens: 2000,
+        ...chatParams('mechanical', { maxOutput: 2000, temperature: 0 }),
         messages: [
           { role: 'system', content: system },
           { role: 'user', content: chunk },

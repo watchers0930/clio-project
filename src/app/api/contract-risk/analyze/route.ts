@@ -8,7 +8,7 @@ import { extractText } from '@/lib/ai/extract-text';
 import { analyzeContractRisk } from '@/lib/ai/contract-risk-analyzer';
 import type { ContractType, Perspective } from '@/lib/types/contract-risk';
 
-export const maxDuration = 60;
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 const ALLOWED_EXTS = ['docx', 'hwpx', 'pdf', 'txt'];
 const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20MB

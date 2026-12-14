@@ -14,6 +14,7 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { getAuthUserId } from '@/lib/auth-helper';
 import { analyzeDocumentStructure } from '@/lib/ai/analyze-template';
 import OpenAI from 'openai';
+import { chatParams } from '@/lib/ai/models';
 
 export const maxDuration = 60;
 
@@ -174,14 +175,12 @@ ${JSON.stringify(fieldsToInfer.map(f => ({ key: f.key, label: f.label, context: 
 [{"key": "...", "inferredName": "...", "confidence": "high|medium|low"}, ...]`;
 
     const response = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
-      temperature: 0.1,
+      ...chatParams('mechanical', { maxOutput: 1000, temperature: 0.1 }),
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: '당신은 문서 양식 분석 전문가입니다. 빈 필드의 용도를 정확하게 파악합니다.' },
         { role: 'user', content: prompt + '\n\n반드시 {"fields": [...]} 형태로 응답하세요.' },
       ],
-      max_tokens: 1000,
     });
 
     const parsed = JSON.parse(response.choices[0].message.content ?? '{}');

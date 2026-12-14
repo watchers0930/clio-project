@@ -5,9 +5,9 @@ import { assertAiBudgetAvailable } from '@/lib/http/ai-budget-context';
  */
 
 import { generateText } from 'ai';
-import { openai } from '@/lib/ai/budgeted-models';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { exactLikePattern } from '@/lib/search/search-text-filter';
+import { sdkParams } from '@/lib/ai/models';
 
 // ─── 타입 ────────────────────────────────────────────────────────────────────
 
@@ -76,11 +76,9 @@ export async function extractTodosFromText(
 ): Promise<ExtractedTodo[]> {
   try {
     const { text } = await generateText({ maxRetries: 0,
-      model: openai('gpt-4o'),
+      ...sdkParams('mechanical', { maxOutput: 2000 }),
       system: EXTRACT_SYSTEM_PROMPT,
       prompt: buildExtractUserPrompt(transcriptText),
-      maxOutputTokens: 2000,
-      temperature: 0.1,
     });
 
     const cleaned = text.replace(/```json\n?|```/g, '').trim();

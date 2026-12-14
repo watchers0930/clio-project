@@ -8,6 +8,9 @@ import { getAuthUserId } from '@/lib/auth-helper';
 import { generateEmbedding } from '@/lib/ai/embeddings';
 import type { ContractRiskAnalysis, RiskItem } from '@/lib/types/contract-risk';
 import type { SuggestionItem, LawChunk, SuggestRequest } from '@/lib/types/contract-suggest';
+import { chatParams } from '@/lib/ai/models';
+
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -57,14 +60,12 @@ ${lawsText || '(관련 법령 조문을 찾지 못했습니다. 일반적인 계
 위 정보를 바탕으로 수정 제안 조항과 이유를 JSON 형식으로 작성하세요.`;
 
   const response = await openai.chat.completions.create({
-    model: 'gpt-4o',
+    ...chatParams('analysis', { maxOutput: 1500, temperature: 0.3 }),
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: userPrompt },
     ],
     response_format: { type: 'json_object' },
-    temperature: 0.3,
-    max_tokens: 1500,
   });
 
   const content = response.choices[0]?.message?.content ?? '{}';

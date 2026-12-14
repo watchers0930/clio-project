@@ -7,6 +7,8 @@ import { getAuthUserId } from '@/lib/auth-helper';
 import { canAccessFile, getUserRoleInfo } from '@/lib/permissions';
 import { extractText } from '@/lib/ai/extract-text';
 
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
+
 /**
  * GET /api/files/[id]/preview
  * 파일의 텍스트 내용을 추출하여 반환 (미리보기용)

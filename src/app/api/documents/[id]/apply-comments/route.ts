@@ -19,6 +19,9 @@ import {
   buildSnapshotInsertPayload,
   type VersionedDocumentRow,
 } from '@/lib/documents/versioning';
+import { chatParams } from '@/lib/ai/models';
+
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 function getOpenAI() {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -170,10 +173,8 @@ ${feedbackList}
 섹션 내용만 출력하세요. 헤더(## 등)는 포함하지 마세요.`;
 
       const completion = await getOpenAI().chat.completions.create({
-        model: 'gpt-4o',
+        ...chatParams('analysis', { maxOutput: 4000, temperature: 0.3 }),
         messages: [{ role: 'user', content: prompt }],
-        temperature: 0.3,
-        max_tokens: 4000,
       });
 
       const newSectionContent = completion.choices[0]?.message?.content?.trim() ?? '';
@@ -206,10 +207,8 @@ ${feedbackList}
 단락 내용만 출력하세요. 헤더(## 등)는 포함하지 마세요.`;
 
       const completion = await getOpenAI().chat.completions.create({
-        model: 'gpt-4o',
+        ...chatParams('analysis', { maxOutput: 4000, temperature: 0.3 }),
         messages: [{ role: 'user', content: prompt }],
-        temperature: 0.3,
-        max_tokens: 4000,
       });
 
       const newSectionContent = completion.choices[0]?.message?.content?.trim() ?? '';

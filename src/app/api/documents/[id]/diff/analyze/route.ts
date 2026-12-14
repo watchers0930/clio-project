@@ -11,8 +11,9 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
 import type { DiffResult, DiffLine } from '@/lib/utils/myers-diff';
 import { canAccessDocument, getUserRoleInfo } from '@/lib/permissions';
+import { chatParams } from '@/lib/ai/models';
 
-export const maxDuration = 60;
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 // ── 프롬프트 빌더 ──────────────────────────────────────────────────────────
 
@@ -166,9 +167,8 @@ export async function POST(
     async start(controller) {
       try {
         const completion = await getOpenAI().chat.completions.create({
-          model: 'gpt-4o',
+          ...chatParams('analysis', { maxOutput: 2000 }),
           stream: true,
-          max_tokens: 2000,
           messages: [
             { role: 'system', content: buildSystemPrompt(contractType) },
             { role: 'user', content: buildUserPrompt(diffResult, title, contractType, perspective) },

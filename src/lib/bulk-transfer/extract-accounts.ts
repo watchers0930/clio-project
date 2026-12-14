@@ -7,8 +7,8 @@ import { assertAiBudgetAvailable, budgetedFetch } from '@/lib/http/ai-budget-con
  * - 텍스트 문서: 추출된 텍스트로 추출
  */
 import { generateText } from 'ai';
-import { openai } from '@/lib/ai/budgeted-models';
 import { getBankName, normalizeBankToCode } from './bank-codes';
+import { responsesParams, sdkParams } from '@/lib/ai/models';
 
 const MAX_CHARS = 12000;
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
@@ -119,11 +119,9 @@ export async function extractAccountsFromText(text: string): Promise<AccountExtr
   if (!truncated.trim()) return EMPTY;
   try {
     const { text: res } = await generateText({ maxRetries: 0,
-      model: openai('gpt-4o'),
+      ...sdkParams('analysis', { maxOutput: 1500 }),
       system: INSTRUCTION,
       prompt: `다음 문서에서 입금 계좌 정보를 추출하세요:\n\n${truncated}`,
-      maxOutputTokens: 1500,
-      temperature: 0,
     });
     const parsed = parseJson(res);
     return parsed ? normalizeResult(parsed) : EMPTY;
@@ -149,7 +147,7 @@ export async function extractAccountsFromPdf(buffer: ArrayBuffer, mimeType: stri
       : { type: 'input_image' as const, image_url: `data:${mimeType};base64,${base64}`, detail: 'high' as const };
 
     const response = await client.responses.create({
-      model: 'gpt-4o',
+      ...responsesParams('analysis', { maxOutput: 16000 }),
       input: [{ role: 'user', content: [filePart, { type: 'input_text', text: INSTRUCTION }] }],
     });
 

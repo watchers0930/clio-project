@@ -1,4 +1,5 @@
 import { assertAiBudgetAvailable, budgetedFetch } from '@/lib/http/ai-budget-context';
+import { responsesParams } from '@/lib/ai/models';
 /**
  * 파일 타입별 텍스트 추출
  * PDF, DOCX, XLSX, PPTX, HWP, HWPX, MD/TXT 지원
@@ -130,7 +131,7 @@ async function extractPdfOcr(buffer: ArrayBuffer): Promise<string> {
     const base64 = Buffer.from(buffer).toString('base64');
 
     const response = await client.responses.create({
-      model: 'gpt-4o',
+      ...responsesParams('mechanical', { maxOutput: 16000 }), // 옮겨 적기 — 길어도 빨라야 한다(longform 설명 참고)
       input: [
         {
           role: 'user',

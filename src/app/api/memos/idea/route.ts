@@ -5,6 +5,9 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
 import OpenAI from 'openai';
+import { chatParams } from '@/lib/ai/models';
+
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 interface MemoRow {
   id: string;
@@ -61,7 +64,7 @@ export async function POST(request: NextRequest) {
 
     const openai = getOpenAI();
     const stream = await openai.chat.completions.create({
-      model: 'gpt-4o',
+      ...chatParams('analysis', { maxOutput: 1000, temperature: 0.7 }),
       stream: true,
       messages: [
         {
@@ -87,8 +90,6 @@ export async function POST(request: NextRequest) {
           content: `다음 메모들을 분석하여 논리적으로 연결된 아이디어를 제안해주세요:\n\n${memoContext}`,
         },
       ],
-      max_tokens: 1000,
-      temperature: 0.7,
     });
 
     const encoder = new TextEncoder();

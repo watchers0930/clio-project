@@ -5,6 +5,7 @@ import { openai } from '@/lib/ai/budgeted-models';
 import { google } from '@/lib/ai/budgeted-models';
 import type { TemplateBundle } from '@/lib/templates/template-schema';
 import { MAX_CONTEXT_CHARS } from './generate-shared';
+import { sdkParams, AI_TASKS } from '@/lib/ai/models';
 
 /**
  * 참조 제안서의 섹션 제목에서 번호를 제거한 키워드로 매칭.
@@ -49,8 +50,6 @@ export async function generateProposalBySections(params: {
   referenceSections?: Map<string, string>;
 }): Promise<string> {
   const { templateBundle, sourceChunks, instructions, documentInputs, referenceSections } = params;
-  const model = openai('gpt-4o');
-
   let contextText = '';
   for (const chunk of sourceChunks) {
     if (contextText.length + chunk.length > MAX_CONTEXT_CHARS) break;
@@ -101,11 +100,9 @@ export async function generateProposalBySections(params: {
 
     try {
       const { text } = await generateText({ maxRetries: 0,
-        model,
+        ...sdkParams('longform', { maxOutput: 16000 }),
         system: sectionSystem,
         prompt: sectionUser,
-        maxOutputTokens: 16000,
-        temperature: 0.2,
       });
       let result = text.trim();
       if (result.startsWith('```markdown')) result = result.replace(/^```markdown\s*\n?/, '').replace(/\n?```\s*$/, '');
@@ -129,7 +126,7 @@ async function generateSectionWithRetry(
 ): Promise<string> {
   const models = [
     { provider: 'gemini', create: () => google('gemini-2.5-flash') },
-    { provider: 'openai', create: () => openai('gpt-4o-mini') },
+    { provider: 'openai', create: () => openai(AI_TASKS.mechanical.model) },
   ];
 
   for (const { provider, create } of models) {
@@ -141,6 +138,8 @@ async function generateSectionWithRetry(
           prompt: sectionUser,
           maxOutputTokens: 16000,
           temperature: 0.2,
+          // 예비 OpenAI 모델(루나)에 추론 강도를 강제한다 — Gemini 호출에는 적용되지 않는다(src/lib/ai/models.ts sdkParams 참고)
+          providerOptions: { openai: { forceReasoning: true, reasoningEffort: AI_TASKS.mechanical.effort } },
         });
         let result = text.trim();
         if (result.startsWith('```markdown')) result = result.replace(/^```markdown\s*\n?/, '').replace(/\n?```\s*$/, '');

@@ -12,7 +12,7 @@ import { randomUUID } from 'crypto';
 import { extractTemplateFileInnerHtml, renderTemplateFilePreviewHtml } from '@/lib/templates/template-file-preview';
 import type { DbUser } from '@/lib/supabase/types';
 
-export const maxDuration = 30;
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 const ALLOWED_EXTENSIONS = ['docx', 'dotx', 'hwpx'];
 

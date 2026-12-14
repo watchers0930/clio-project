@@ -8,6 +8,9 @@ import OpenAI from 'openai';
 import { getUserRoleInfo } from '@/lib/permissions';
 import { loadResultTexts } from '@/lib/search/result-content';
 import { parseResultIds } from '@/lib/search/result-ids';
+import { chatParams } from '@/lib/ai/models';
+
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 const CONTEXT_CHARS = 20000; // 고정 결과 본문 전체 예산 — 결과 수로 나눈다(한 건이면 한 파일을 깊게, 여러 건이면 고르게)
 const SINGLE_RESULT_CHUNKS = 20; // 한 건만 물을 때 읽는 앞 청크 수(예전 단일 파일 질의와 같은 양)
@@ -160,10 +163,8 @@ export async function POST(request: NextRequest) {
     ];
 
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      ...chatParams('chat', { maxOutput: 800, temperature: 0.3 }),
       messages,
-      max_tokens: 800,
-      temperature: 0.3,
     });
 
     const answer = completion.choices[0]?.message?.content ?? '답변을 생성할 수 없습니다.';

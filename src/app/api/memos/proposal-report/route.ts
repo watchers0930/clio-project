@@ -9,8 +9,9 @@ import { parseTemplateBundle } from '@/lib/templates/template-schema';
 import { generateDocumentContent } from '@/lib/ai/generate-document';
 import { scheduleDocumentEmbedding } from '@/lib/ai/embed-document';
 import { kstDateStr } from '@/lib/utils/date-kst';
+import { chatParams } from '@/lib/ai/models';
 
-export const maxDuration = 60;
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 function formatErrorDetail(error: unknown) {
   if (!error || typeof error !== 'object') return '알 수 없는 오류';
@@ -72,10 +73,8 @@ async function buildProposalPlan(memos: MemoRow[]): Promise<ProposalPlan> {
 
   try {
     const response = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      ...chatParams('mechanical', { maxOutput: 1200, temperature: 0.3 }),
       response_format: { type: 'json_object' },
-      temperature: 0.3,
-      max_tokens: 1200,
       messages: [
         {
           role: 'system',

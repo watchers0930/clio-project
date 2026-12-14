@@ -27,7 +27,7 @@ import { kstDateStr, kstDateFromISO } from '@/lib/utils/date-kst';
 import { composeInputsContent } from '@/lib/documents/embedded-inputs';
 import { documentCategoryLabel } from '@/lib/documents/document-list-tabs';
 
-export const maxDuration = 60;
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 export async function GET(request: NextRequest) {
   try {

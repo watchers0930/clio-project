@@ -5,8 +5,8 @@ import { assertAiBudgetAvailable } from '@/lib/http/ai-budget-context';
  */
 
 import { generateText } from 'ai';
-import { openai } from '@/lib/ai/budgeted-models';
 import type { ExpiryExtractResult } from '@/types/expiry';
+import { sdkParams } from '@/lib/ai/models';
 
 /** 텍스트 최대 길이 (토큰 절감: 앞 8,000자만 사용) */
 const MAX_CHARS = 8000;
@@ -36,11 +36,9 @@ export async function extractExpiryFromText(
 
   try {
     const { text: responseText } = await generateText({ maxRetries: 0,
-      model: openai('gpt-4o'),
+      ...sdkParams('mechanical', { maxOutput: 500 }),
       system: SYSTEM_PROMPT,
       prompt: `다음 문서 텍스트에서 만료일을 추출하세요:\n\n${truncated}`,
-      maxOutputTokens: 500,
-      temperature: 0.1,
     });
 
     const cleaned = responseText.replace(/```json\n?|```/g, '').trim();

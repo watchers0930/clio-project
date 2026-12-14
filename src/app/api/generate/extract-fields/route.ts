@@ -10,6 +10,7 @@ import OpenAI from 'openai';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
 import { loadSourceChunks } from '@/app/api/generate/route-helpers';
+import { chatParams } from '@/lib/ai/models';
 
 export const maxDuration = 60;
 
@@ -67,9 +68,7 @@ export async function POST(req: NextRequest) {
 
     const client = new OpenAI({ maxRetries: 0, fetch: budgetedFetch });
     const completion = await client.chat.completions.create({
-      model: 'gpt-4o-mini',
-      temperature: 0.2,
-      max_tokens: 2000,
+      ...chatParams('mechanical', { maxOutput: 2000, temperature: 0.2 }),
       response_format: { type: 'json_object' },
       messages: [
         {

@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
+import { chatParams } from '@/lib/ai/models';
 
 /** 지원 대상 언어 (자막 번역 타깃) */
 const LANG_NAMES: Record<string, string> = {
@@ -46,9 +47,7 @@ export async function POST(request: NextRequest) {
 
     const openai = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
-      temperature: 0,
-      max_tokens: 500,
+      ...chatParams('mechanical', { maxOutput: 500, temperature: 0 }),
       messages: [
         {
           role: 'system',

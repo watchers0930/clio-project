@@ -10,7 +10,7 @@ import { chunkText } from '@/lib/ai/chunk-text';
 import { generateAndStoreChunks } from '@/lib/ai/embeddings';
 
 // Vercel Hobby Plan 최대 허용 시간 (기본 10초 → 60초로 확장)
-export const maxDuration = 60;
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 const AUTO_EXPIRY_EXTRACTION_ENABLED = process.env.ENABLE_AUTO_EXPIRY_EXTRACTION === 'true';
 

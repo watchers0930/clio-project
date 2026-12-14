@@ -7,6 +7,7 @@ import { assertAiBudgetAvailable, budgetedFetch } from '@/lib/http/ai-budget-con
 import OpenAI from 'openai';
 import { CONTRACT_RISK_ITEMS } from '../contract-risk-items';
 import type { RiskResult, RiskCount, ContractType, Perspective } from '../types/contract-risk';
+import { chatParams } from '@/lib/ai/models';
 
 const MAX_TEXT_CHARS = 60_000; // GPT-4o 안전 입력 한도 (약 15K 토큰)
 
@@ -95,15 +96,13 @@ export async function analyzeContractRisk(
   const openai = new OpenAI({ maxRetries: 0, fetch: budgetedFetch, apiKey });
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 55_000); // 55초 타임아웃
+  const timeoutId = setTimeout(() => controller.abort(), 150_000); // 150초 — 솔(analysis)은 이 분석에 약 47초(12-14 실측), 라우트 maxDuration 300
 
   let parsed: RiskResult;
   try {
     const completion = await openai.chat.completions.create(
       {
-        model: 'gpt-4o',
-        temperature: 0.2,
-        max_tokens: 8000,
+        ...chatParams('analysis', { maxOutput: 8000, temperature: 0.2 }),
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: buildSystemPrompt() },

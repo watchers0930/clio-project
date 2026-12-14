@@ -12,8 +12,9 @@ import type {
 } from '@/lib/supabase/types';
 import { canAccessDocument, getUserRoleInfo } from '@/lib/permissions';
 import { stripEmbeddedInputs } from '@/lib/documents/embedded-inputs';
+import { chatParams } from '@/lib/ai/models';
 
-export const maxDuration = 60;
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
 
 // ────────────────────────────────────────────────────────────────────────────
 // System Prompt
@@ -188,9 +189,7 @@ export async function POST(request: NextRequest) {
   try {
     const completion = await openai.chat.completions.create(
       {
-        model: 'gpt-4o',
-        temperature: 0.1,
-        max_tokens: 2048,
+        ...chatParams('analysis', { maxOutput: 2048, temperature: 0.1 }),
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: QUALITY_CHECK_SYSTEM_PROMPT },

@@ -5,6 +5,7 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
 import OpenAI from 'openai';
+import { chatParams } from '@/lib/ai/models';
 
 interface ClusterInput {
   memoIds: string[];
@@ -36,7 +37,7 @@ function getOpenAI(): OpenAI | null {
 async function nameCluster(openai: OpenAI, titles: string[]): Promise<string | null> {
   try {
     const resp = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      ...chatParams('mechanical', { maxOutput: 30, temperature: 0.3 }),
       messages: [
         {
           role: 'system',
@@ -44,8 +45,6 @@ async function nameCluster(openai: OpenAI, titles: string[]): Promise<string | n
         },
         { role: 'user', content: titles.join(', ') },
       ],
-      max_tokens: 30,
-      temperature: 0.3,
     });
     return resp.choices[0]?.message?.content?.trim() ?? null;
   } catch {

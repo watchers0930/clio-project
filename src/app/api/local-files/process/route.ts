@@ -7,6 +7,8 @@ import { extractText } from '@/lib/ai/extract-text';
 import { chunkText } from '@/lib/ai/chunk-text';
 import { prepareChunkRows } from '@/lib/ai/embeddings';
 
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
+
 export async function POST(req: NextRequest) {
   // 변이 요청: 출처 + CSRF 토큰 + 활성 사용자 확인 (기존 권한 확인은 아래 그대로)
   const mutation = await withMutation(req);

@@ -14,6 +14,8 @@ import { generateDocumentContent } from '@/lib/ai/generate-document';
 import { extractText } from '@/lib/ai/extract-text';
 import { scheduleDocumentEmbedding } from '@/lib/ai/embed-document';
 
+export const maxDuration = 300; // 추론 모델 호출(src/lib/ai/models.ts) — 12-14 모델 교체
+
 /**
  * POST /api/transcribe
  * 오디오 파일 업로드 → STT 변환 → 요약 → 회의록 자동 생성
