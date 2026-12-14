@@ -55,13 +55,17 @@ export async function GET(
       attachmentSize: m.attachment_size ?? null,
     }));
 
-    // last_read_at 갱신 (이 채널을 읽었음을 표시)
-    try {
-      await admin.from('channel_members')
-        .update({ last_read_at: new Date().toISOString() })
+    // last_read_at 갱신 — '지금'이 아니라 실제로 내려준 마지막 메시지 시각까지만 읽음으로 본다.
+    // (조회 직후 도착한 메시지가 화면에 안 나온 채 읽음 처리되던 결함) 이전 페이지 조회로 뒤로 가지 않게 조건부 갱신.
+    const newestShown = rows.length > 0 ? rows[rows.length - 1].created_at : null;
+    if (newestShown) {
+      const { error: readError } = await admin.from('channel_members')
+        .update({ last_read_at: newestShown })
         .eq('channel_id', channelId)
-        .eq('user_id', authUserId);
-    } catch (e) { console.warn("[api]", e); }
+        .eq('user_id', authUserId)
+        .or(`last_read_at.is.null,last_read_at.lt."${newestShown}"`);
+      if (readError) console.warn('[messages/channels/[id]/GET] last_read_at', readError.message);
+    }
 
     return NextResponse.json({ success: true, data: messages });
   } catch {

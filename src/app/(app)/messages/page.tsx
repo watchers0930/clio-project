@@ -1,12 +1,13 @@
 'use client';
 
 import { csrfFetch } from '@/hooks/csrf-client';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
 import { useMessageFiles } from '@/hooks/use-message-files';
 import { useToast } from '@/components/ui/toast';
-import { createClient } from '@/lib/supabase/client';
+import { useMessageInserts } from '@/hooks/use-message-inserts';
+import { MESSAGES_READ_EVENT, useUnreadMessages } from '@/hooks/use-unread-messages';
 import { ConfirmDialog } from '@/components/ui';
 import { FileShareModal } from '@/components/messages/message-file-modals';
 import {
@@ -45,7 +46,23 @@ export default function MessagesPage() {
   const [confirmDelete, setConfirmDelete] = useState<{ open: boolean; channelId: string | null }>({ open: false, channelId: null });
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  // Realtime 콜백·목록 재조회가 최신 값을 보도록 ref 로도 들고 있음
+  const activeChannelRef = useRef<string | null>(null);
+  const channelsRef = useRef<Channel[]>([]);
+  useEffect(() => { activeChannelRef.current = activeChannel; }, [activeChannel]);
+  useEffect(() => { channelsRef.current = channels; }, [channels]);
+  // 처음 들어왔을 때 안 읽은 메시지가 있으면 가장 최근 채널을 연다(한 번만, 사용자가 먼저 고르면 안 함)
+  const initialOpenDoneRef = useRef(false);
+  const userPickedRef = useRef(false);
+  // 메시지가 몰려 올 때 같은 조회를 한 번으로 묶는다
+  const fetchTimersRef = useRef<Record<string, ReturnType<typeof setTimeout> | undefined>>({});
+  const fetchSeqRef = useRef<Record<string, number>>({});
 
+
+  const {
+    channels: unreadByChannel, latestChannelId: latestUnreadChannel, loaded: unreadLoaded,
+    refresh: refreshUnread, scheduleRefresh: scheduleUnreadRefresh,
+  } = useUnreadMessages({ enabled: Boolean(currentUser), userId: currentUser?.id, background: false });
 
   // 채널 + 부서/사용자 트리 로드
   const loadData = useCallback(async () => {
@@ -54,14 +71,17 @@ export default function MessagesPage() {
         fetch('/api/messages/channels'),
         fetch('/api/departments'),
         fetch('/api/users'),
+        refreshUnread(),
       ]);
 
       if (chRes.ok) {
         const json = await chRes.json();
+        const previous = new Map(channelsRef.current.map((c) => [c.id, c.lastMessage]));
         setChannels((json.data ?? []).map((c: { id: string; name: string; type: string }) => ({
           id: c.id, name: c.name,
           type: c.type === 'direct' ? 'dm' as const : c.type === 'group' ? 'group' as const : 'department' as const,
-          unread: 0, lastMessage: '', avatar: c.name?.charAt(0),
+          unread: 0, // 화면 표시는 useUnreadMessages 의 서버 값으로 채운다(channelsView)
+          lastMessage: previous.get(c.id) ?? '', avatar: c.name?.charAt(0),
         })));
       }
 
@@ -87,7 +107,7 @@ export default function MessagesPage() {
       }
     } catch (e) { console.warn("[ui]", e); }
     finally { setLoading(false); }
-  }, [currentUser?.id]);
+  }, [currentUser?.id, refreshUnread]);
 
   useEffect(() => { if (currentUser) loadData(); }, [currentUser, loadData]);
 
@@ -130,6 +150,7 @@ export default function MessagesPage() {
   const openDmWith = async (targetUserId: string) => {
     if (dmCreatingRef.current) return;
     dmCreatingRef.current = true;
+    userPickedRef.current = true;
     try {
       const res = await csrfFetch('/api/messages/channels', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -146,10 +167,14 @@ export default function MessagesPage() {
   };
 
   const fetchMessages = useCallback(async (channelId: string) => {
+    // 같은 채널 조회가 겹치면 마지막으로 보낸 요청의 응답만 반영(늦게 온 옛 응답이 새 메시지를 지우지 않게)
+    const seq = (fetchSeqRef.current[channelId] ?? 0) + 1;
+    fetchSeqRef.current[channelId] = seq;
     try {
-      const res = await fetch(`/api/messages/channels/${channelId}`);
+      const res = await fetch(`/api/messages/channels/${channelId}`, { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
+        if (fetchSeqRef.current[channelId] !== seq) return;
         const apiMsgs = (json.data ?? []).map((m: { id: string; userId: string; userName: string; content: string; createdAt: string; sharedFile?: SharedFileInfo | null; document?: SharedDocumentInfo | null; attachmentName?: string | null; attachmentSize?: string | null }) => ({
           id: m.id, sender: m.userName, avatar: m.userName?.charAt(0) ?? '?', content: m.content,
           time: new Date(m.createdAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }),
@@ -175,14 +200,17 @@ export default function MessagesPage() {
           }
           return { ...prev, [channelId]: apiMsgs };
         });
+        // 조회 API 가 last_read_at 을 갱신했으므로 메뉴 뱃지·이 화면 목록에 다시 세라고 알림
+        window.dispatchEvent(new Event(MESSAGES_READ_EVENT));
+        scheduleUnreadRefresh();
       }
     } catch (e) { console.warn("[ui]", e); }
-  }, [currentUser?.id]);
+  }, [currentUser?.id, scheduleUnreadRefresh]);
 
   const openChannel = async (channelId: string) => {
+    activeChannelRef.current = channelId; // 렌더 전 도착하는 실시간 이벤트·자동 열기도 바로 알도록
     setActiveChannel(channelId);
     setShowSidebar(false);
-    setChannels(prev => prev.map(c => (c.id === channelId ? { ...c, unread: 0 } : c)));
     await fetchMessages(channelId);
   };
 
@@ -194,29 +222,42 @@ export default function MessagesPage() {
     }
   }, [currentUser]);
 
-  // 활성 채널 변경 시 Supabase Realtime 구독
+  // 뱃지를 보고 들어왔을 때 가장 최근 안 읽은 채널 자동 열기 — 안 읽은 수를 처음 성공적으로 받았을 때 한 번
   useEffect(() => {
-    if (!activeChannel) return;
+    if (!unreadLoaded || initialOpenDoneRef.current) return;
+    initialOpenDoneRef.current = true;
+    if (latestUnreadChannel && !activeChannelRef.current && !userPickedRef.current) void openChannel(latestUnreadChannel);
+    // openChannel 은 매 렌더 새로 만들어지지만 첫 판단 시점에만 실행하면 된다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unreadLoaded, latestUnreadChannel]);
 
-    const supabase = createClient();
-    if (!supabase) return;
+  // 이미 예약돼 있으면 그 예약에 합친다(계속 몰려도 300ms 안에는 반드시 한 번 실행)
+  const coalesced = (key: string, run: () => void) => {
+    if (fetchTimersRef.current[key]) return;
+    fetchTimersRef.current[key] = setTimeout(() => {
+      fetchTimersRef.current[key] = undefined;
+      run();
+    }, 300);
+  };
+  useEffect(() => () => { Object.values(fetchTimersRef.current).forEach(clearTimeout); }, []);
 
-    const channel = supabase
-      .channel(`messages:${activeChannel}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'messages', filter: `channel_id=eq.${activeChannel}` },
-        () => {
-          // 새 메시지 삽입 감지 → 채널 메시지 새로고침
-          fetchMessages(activeChannel);
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [activeChannel, fetchMessages]);
+  // 내가 속한 모든 채널의 새 메시지(RLS 가 범위 제한) — 보고 있는 채널은 다시 읽고, 다른 채널은 안 읽은 수를 다시 센다
+  useMessageInserts(Boolean(currentUser), (row) => {
+    const channelId = row.channel_id;
+    if (!channelId) return;
+    if (channelId === activeChannelRef.current) {
+      coalesced(`msgs:${channelId}`, () => { void fetchMessages(channelId); });
+      return;
+    }
+    if (row.sender_id === currentUser?.id) return;
+    if (!channelsRef.current.some((c) => c.id === channelId)) {
+      // 상대가 새로 만든 대화방 — 목록부터 다시 받는다(안 읽은 수 포함)
+      coalesced('load', () => { void loadData(); });
+      return;
+    }
+    setChannels((prev) => prev.map((c) => (c.id === channelId && row.content ? { ...c, lastMessage: row.content } : c)));
+    scheduleUnreadRefresh();
+  });
 
   const sendMessage = async () => {
     if (!input.trim() || !activeChannel) return;
@@ -241,8 +282,13 @@ export default function MessagesPage() {
     openFileModal, shareFile, downloadFile, handleAttachFile,
   } = useMessageFiles({ activeChannel, currentUser, fetchMessages, setMessagesMap, toast });
 
-  const activeChannelData = channels.find(c => c.id === activeChannel);
-  const dmChannels = channels.filter(c => c.type === 'dm' || c.type === 'group');
+  // 안 읽은 수는 서버 값(보고 있는 채널은 0)
+  const channelsView = useMemo(
+    () => channels.map((c) => ({ ...c, unread: c.id === activeChannel ? 0 : (unreadByChannel[c.id] ?? 0) })),
+    [channels, activeChannel, unreadByChannel],
+  );
+  const activeChannelData = channelsView.find(c => c.id === activeChannel);
+  const dmChannels = channelsView.filter(c => c.type === 'dm' || c.type === 'group');
   const conversationLabel = activeChannelData?.name ?? '현재 대화';
 
   if (loading) {
@@ -279,7 +325,7 @@ export default function MessagesPage() {
         onCloseSidebar={() => setShowSidebar(false)}
         onToggleDept={toggleDept}
         onOpenDm={(userId) => { void openDmWith(userId); }}
-        onOpenChannel={(channelId) => { void openChannel(channelId); }}
+        onOpenChannel={(channelId) => { userPickedRef.current = true; void openChannel(channelId); }}
         onDeleteChannel={(channelId) => setConfirmDelete({ open: true, channelId })}
       />
 

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
+import { applyRealtimeAuth } from '@/lib/supabase/realtime-auth';
 import { useAuthStore } from '@/store/auth-store';
 
 /** 같은 문서를 보고 있는 다른 창 하나(사람 또는 내 다른 창) */
@@ -52,10 +53,7 @@ export function useDocumentPresence(documentId: string | null, editing: boolean)
 
     // 알림 구독과 같은 이유로 세션 토큰을 먼저 주입한다(private 채널 권한 판정이 이 토큰의 사용자로 이뤄짐)
     (async () => {
-      const { data } = await supabase.auth.getSession();
-      const token = data.session?.access_token;
-      if (!token || cancelled) return;
-      supabase.realtime.setAuth(token);
+      if (!(await applyRealtimeAuth(supabase)) || cancelled) return;
       const joined = supabase.channel(`doc-presence:${documentId}`, { config: { private: true, presence: { key: tabKey } } });
       channel = joined;
       joined

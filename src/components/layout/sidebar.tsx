@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useUnreadMessages } from '@/hooks/use-unread-messages';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
@@ -75,12 +75,9 @@ interface SidebarProps {
   mobile?: boolean;
 }
 
-const UNREAD_POLL_INTERVAL_MS = 60_000;
-
 function Sidebar({ collapsed = false, onToggle, mobile = false }: SidebarProps) {
   const pathname = usePathname();
   const user = useAuthStore((s) => s.user);
-  const [unreadTotal, setUnreadTotal] = useState(0);
 
   const enabledOptional = (user?.sidebar_menus ?? []) as string[];
   const visibleOptional = OPTIONAL_ITEMS.filter((item) => enabledOptional.includes(item.key));
@@ -91,48 +88,8 @@ function Sidebar({ collapsed = false, onToggle, mobile = false }: SidebarProps) 
   const canViewAdminMenu =
     user?.role === 'admin' || (typeof rankLevel === 'number' && rankLevel <= 1);
 
-  // 안 읽은 메시지 수 폴링
-  useEffect(() => {
-    if (!enabledOptional.includes('messages')) return;
-    if (pathname.startsWith('/messages')) return;
-
-    let timer: ReturnType<typeof setInterval> | null = null;
-
-    const fetchUnread = () => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      fetch('/api/messages/unread')
-        .then(r => r.json())
-        .then(d => { if (d.success) setUnreadTotal(d.total); })
-        .catch(() => {});
-    };
-
-    const startPolling = () => {
-      if (timer) clearInterval(timer);
-      timer = setInterval(fetchUnread, UNREAD_POLL_INTERVAL_MS);
-    };
-
-    fetchUnread();
-    startPolling();
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        fetchUnread();
-        startPolling();
-      } else if (timer) {
-        clearInterval(timer);
-        timer = null;
-      }
-    };
-
-    window.addEventListener('focus', fetchUnread);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      if (timer) clearInterval(timer);
-      window.removeEventListener('focus', fetchUnread);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [pathname, enabledOptional]);
+  // 안 읽은 메시지 수 — 메시지 화면에서도 계속 센다(채널을 읽으면 화면이 이벤트로 알림)
+  const { total: unreadTotal } = useUnreadMessages({ enabled: enabledOptional.includes('messages'), userId: user?.id, background: true });
 
   const renderItem = (item: NavItem) => {
     const isActive = pathname === item.href ||

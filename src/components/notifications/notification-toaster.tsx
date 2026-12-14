@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { create } from 'zustand';
 import { X, MessageSquareText, MessagesSquare, Bell, FileText, Paperclip, CheckCheck } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { applyRealtimeAuth } from '@/lib/supabase/realtime-auth';
 import { useAuthStore } from '@/store/auth-store';
 import { cn } from '@/lib/utils';
 
@@ -115,9 +116,7 @@ export function NotificationToaster() {
     // 않는다 → 로그인 사용자의 postgres_changes(RLS)가 조용히 막힌다. 구독 전
     // 세션 토큰을 명시적으로 주입해야 authenticated 컨텍스트로 이벤트를 받는다.
     (async () => {
-      const { data } = await supabase.auth.getSession();
-      const token = data.session?.access_token;
-      if (token) supabase.realtime.setAuth(token);
+      await applyRealtimeAuth(supabase);
       if (cancelled) return;
 
       channel = supabase
