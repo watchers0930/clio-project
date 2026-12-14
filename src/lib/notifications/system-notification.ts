@@ -39,8 +39,11 @@ export function requestNotificationPermissionOnGesture(): () => void {
 interface SystemNotificationInput {
   title: string;
   body: string;
-  /** 같은 tag 는 앞 알림을 바꿔 끼운다(같은 대화방 메시지가 알림 센터에 쌓이지 않게) */
-  tag: string;
+  /**
+   * 같은 묶음(예: 같은 대화방)의 앞 알림은 닫고 새로 띄운다 — 알림 센터에 쌓이지 않으면서 매번 구석에 뜬다.
+   * 브라우저 tag 를 같게 주면 새 알림이 앞 알림을 '소리·배너 없이' 바꿔치기해 두 번째부터 안 보인다(renotify 기본 false).
+   */
+  group: string;
   onClick: () => void;
 }
 
@@ -50,28 +53,37 @@ const BODY_MAX = 120;
 // 대신 세대 번호로 '계정이 바뀌기 전 알림'을 가려내고, 목록은 상한으로 자른다.
 const SHOWN_LIMIT = 50;
 const shown = new Set<Notification>();
+const latestByGroup = new Map<string, Notification>();
 let generation = 0;
+let serial = 0;
 
 export function closeAllSystemNotifications(): void {
   generation += 1;
   shown.forEach((n) => n.close());
   shown.clear();
+  latestByGroup.clear();
 }
 
-export function showSystemNotification({ title, body, tag, onClick }: SystemNotificationInput): void {
+export function showSystemNotification({ title, body, group, onClick }: SystemNotificationInput): void {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   try {
     const text = body.length > BODY_MAX ? `${body.slice(0, BODY_MAX)}…` : body;
-    const n = new Notification(title, { body: text, tag, icon: '/favicon.ico' });
+    latestByGroup.get(group)?.close();
+    // tag 는 매번 다르게 — 같은 tag 면 조용히 바꿔치기되어 배너가 안 뜬다
+    serial += 1;
+    const n = new Notification(title, { body: text, tag: `${group}:${Date.now()}:${serial}`, icon: '/favicon.ico' });
+    latestByGroup.set(group, n);
     const born = generation;
     shown.add(n);
     if (shown.size > SHOWN_LIMIT) {
       const oldest = shown.values().next().value as Notification;
       shown.delete(oldest);
+      latestByGroup.forEach((v, k) => { if (v === oldest) latestByGroup.delete(k); });
       oldest.close(); // 목록에서 빼는 알림은 닫아서, 계정 전환 때 못 닫고 남는 알림이 없게
     }
     n.onclick = () => {
       shown.delete(n);
+      if (latestByGroup.get(group) === n) latestByGroup.delete(group);
       n.close();
       if (born !== generation) return; // 계정이 바뀌기 전 알림 — 앞 사용자 링크로 이동하지 않는다
       bringClioToFront();

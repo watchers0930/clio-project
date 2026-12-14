@@ -99,7 +99,7 @@ export function useIncomingMessageAlerts(enabled: boolean, userId: string | unde
       showSystemNotification({
         title: name ? `${name} 님의 메시지` : 'CLIO 새 메시지',
         body: r.content?.trim() || '새 메시지가 도착했습니다.',
-        tag: `clio-message-${channelId}`,
+        group: `clio-message-${channelId}`,
         onClick: () => {
           useIncomingAlertStore.getState().removeMessage(channelId);
           if (onMessagesPageRef.current) window.dispatchEvent(new CustomEvent(OPEN_CHANNEL_EVENT, { detail: channelId }));

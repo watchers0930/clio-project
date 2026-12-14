@@ -142,7 +142,7 @@ export function NotificationToaster() {
                 showSystemNotification({
                   title: row.title,
                   body: row.body ?? '결재 요청이 도착했습니다.',
-                  tag: `clio-approval-${row.id}`,
+                  group: `clio-approval-${row.id}`,
                   onClick: () => {
                     useIncomingAlertStore.getState().removeApproval(row.id);
                     router.push(row.link ?? '/approvals');
