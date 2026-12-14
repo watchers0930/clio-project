@@ -7,6 +7,8 @@ import { X, MessageSquareText, MessagesSquare, Bell, FileText, Paperclip, CheckC
 import { createClient } from '@/lib/supabase/client';
 import { applyRealtimeAuth } from '@/lib/supabase/realtime-auth';
 import { useAuthStore } from '@/store/auth-store';
+import { useIncomingAlertStore } from '@/store/incoming-alert-store';
+import { isClioInFront, showSystemNotification } from '@/lib/notifications/system-notification';
 import { cn } from '@/lib/utils';
 
 /* ── 알림 행 타입(테이블과 동일) ── */
@@ -130,7 +132,26 @@ export function NotificationToaster() {
             filter: `recipient_id=eq.${userId}`,
           },
           (payload) => {
-            push(payload.new as NotificationRow);
+            const row = payload.new as NotificationRow;
+            // 결재 요청은 슬라이드 대신 새 알림 모달로(놓치면 업무가 멈추는 알림)
+            if (row.type === 'approval_requested') {
+              useIncomingAlertStore.getState().addApproval({
+                id: row.id, title: row.title, body: row.body, link: row.link, createdAt: row.created_at,
+              });
+              if (!isClioInFront()) {
+                showSystemNotification({
+                  title: row.title,
+                  body: row.body ?? '결재 요청이 도착했습니다.',
+                  tag: `clio-approval-${row.id}`,
+                  onClick: () => {
+                    useIncomingAlertStore.getState().removeApproval(row.id);
+                    router.push(row.link ?? '/approvals');
+                  },
+                });
+              }
+              return;
+            }
+            push(row);
           },
         )
         .subscribe();
@@ -140,7 +161,7 @@ export function NotificationToaster() {
       cancelled = true;
       if (channel) supabase.removeChannel(channel);
     };
-  }, [userId, push]);
+  }, [userId, push, router]);
 
   if (items.length === 0) return null;
 

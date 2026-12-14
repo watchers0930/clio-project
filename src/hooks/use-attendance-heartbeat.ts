@@ -16,6 +16,10 @@ export interface ElectronAttendanceAPI {
   offHeartbeatTick: (cb: () => void) => void;
   onAppQuitting?: (cb: () => void) => void;
   offAppQuitting?: (cb: () => void) => void;
+  /** 트레이 숨김·잠금·절전으로 근태를 멈춘 상태(새 데스크탑 앱에만 있음 — 옛 앱은 늘 전송) */
+  getPaused?: () => Promise<boolean>;
+  onPausedChange?: (cb: (paused: boolean) => void) => void;
+  offPausedChange?: (cb: (paused: boolean) => void) => void;
   getAutoLaunch?: () => Promise<
     { openAtLogin: boolean; supported?: boolean; requiresApproval?: boolean } | boolean
   >;
@@ -53,6 +57,9 @@ export function useAttendanceHeartbeat(): void {
     let backoff = 0;
     let nextAllowedAt = 0; // 이 시각 전에는 전송하지 않는다 — tick이 backoff를 우회 못하게(F06)
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    // main 이 멈춤이라고 알리면 tick·재시도·즉시 전송 모두 보내지 않는다(퇴근 시각이 창을 닫은 시각 뒤로 밀리지 않게)
+    let paused = false;
+    let pausedEventSeen = false; // 첫 상태 조회보다 이벤트가 먼저 오면 이벤트가 최신 — 늦게 온 조회 응답으로 덮지 않는다
 
     const clearRetry = () => {
       if (retryTimer) {
@@ -62,7 +69,7 @@ export function useAttendanceHeartbeat(): void {
     };
 
     const send = async () => {
-      if (stopped || sending || controller.signal.aborted) return;
+      if (paused || stopped || sending || controller.signal.aborted) return;
       if (Date.now() < nextAllowedAt) return; // backoff 창 중 — tick 포함 모든 전송 보류
       sending = true;
       const res = await apiMutate('/api/attendance/heartbeat', 'POST', {}, controller.signal);
@@ -82,6 +89,8 @@ export function useAttendanceHeartbeat(): void {
         return;
       }
       // 네트워크/429/5xx → 지수 backoff. tick·retry가 동일한 nextAllowedAt 스케줄을 따른다.
+      // 멈춘 동안 실패했으면 재시도를 예약하지 않는다 — 재개되면 main 이 tick 을 보낸다
+      if (paused) return;
       backoff = backoff ? Math.min(backoff * 2, BACKOFF_MAX_MS) : BACKOFF_START_MS;
       nextAllowedAt = Date.now() + backoff;
       clearRetry();
@@ -89,19 +98,39 @@ export function useAttendanceHeartbeat(): void {
     };
 
     const onTick = () => void send();
+    const onPausedChange = (next: boolean) => {
+      pausedEventSeen = true;
+      paused = next;
+      if (paused) clearRetry();
+      // 재개 직후 main 이 보내는 tick 이 멈춰 있던 동안 쌓인 backoff 에 막히지 않게
+      else nextAllowedAt = 0;
+    };
 
     api.onHeartbeatTick(onTick);
+    api.onPausedChange?.(onPausedChange);
     // 정상 종료 직전: 마지막 heartbeat(퇴근시각 확정)를 즉시 전송(best-effort, main이 ~800ms 대기).
     // 강제종료·방전 등으로 신호가 없어도 서버는 마지막 수신 heartbeat를 퇴근으로 쓰므로 안전망이 있다.
     const onQuitting = () => void send();
     api.onAppQuitting?.(onQuitting);
-    void send(); // 인증 직후 즉시 1회 전송(§4.1)
+    // 인증 직후 즉시 1회 전송(§4.1) — 새 앱이면 멈춤 상태부터 확인(숨긴 채 재로드·재인증돼도 보내지 않게)
+    if (api.getPaused) {
+      void api.getPaused().then(
+        (p) => {
+          if (!pausedEventSeen) paused = Boolean(p);
+          void send();
+        },
+        () => void send(),
+      );
+    } else {
+      void send();
+    }
 
     return () => {
       controller.abort(); // 진행 중 heartbeat 요청 취소(F07)
       clearRetry();
       api.offHeartbeatTick(onTick);
       api.offAppQuitting?.(onQuitting);
+      api.offPausedChange?.(onPausedChange);
       // 계정전환·재인증 시 이전 세션 CSRF 캐시·진행 중 발급을 무효화한다(F07).
       resetCsrfToken();
     };

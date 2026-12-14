@@ -4,6 +4,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 const heartbeatListeners = new Map();
 // app-quitting(정상 종료 직전) 구독 콜백 매핑
 const quitListeners = new Map();
+// 근태 멈춤 상태(트레이 숨김·잠금·절전) 구독 콜백 매핑
+const pausedListeners = new Map();
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // 파일을 네이티브 앱(한글, Word 등)으로 열기
@@ -54,10 +56,28 @@ contextBridge.exposeInMainWorld('electronAPI', {
         quitListeners.delete(cb);
       }
     },
+    // 근태 멈춤 상태 — main 이 판단하고 renderer 는 따른다(멈춘 동안 재시도·재인증 전송도 하지 않음)
+    getPaused: () => ipcRenderer.invoke('attendance:getPaused'),
+    onPausedChange: (cb) => {
+      if (typeof cb !== 'function') return;
+      const listener = (_e, paused) => cb(Boolean(paused));
+      pausedListeners.set(cb, listener);
+      ipcRenderer.on('attendance:paused', listener);
+    },
+    offPausedChange: (cb) => {
+      const listener = pausedListeners.get(cb);
+      if (listener) {
+        ipcRenderer.removeListener('attendance:paused', listener);
+        pausedListeners.delete(cb);
+      }
+    },
     // 자동실행 상태 조회/변경 → { openAtLogin, supported }
     getAutoLaunch: () => ipcRenderer.invoke('attendance:getAutoLaunch'),
     setAutoLaunch: (enabled) => ipcRenderer.invoke('attendance:setAutoLaunch', enabled),
   },
+
+  // 트레이에 숨긴 창을 다시 띄우기(시스템 알림 클릭 시)
+  showWindow: () => ipcRenderer.invoke('window:show'),
 
   // Electron 여부 식별
   isElectron: true,

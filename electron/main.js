@@ -1,8 +1,7 @@
-const { app, BrowserWindow, ipcMain, shell, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, powerMonitor, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
-const fs = require('fs');
-const os = require('os');
 const { registerLocalFileIpc } = require('./local-files');
+const { AUTO_LAUNCH_LABEL, readAutoLaunch, writeAutoLaunch } = require('./auto-launch');
 
 const CLIO_URL = 'https://clioai.vercel.app';
 const CLIO_ORIGIN = new URL(CLIO_URL).origin;
@@ -39,6 +38,21 @@ const HEARTBEAT_INTERVAL_MS = 180_000; // 3분 (설계서 §4.1) — main이 타
 
 let mainWindow = null;
 let heartbeatTimer = null;
+let tray = null;
+// 창 닫기를 누르면 앱을 끝내지 않고 트레이(작업 표시줄 아이콘)로 숨긴다 — 숨긴 동안에도 새 메시지·결재 알림을 받는다.
+// 진짜 종료(트레이 '종료'·Cmd+Q·OS 종료)일 때만 창을 닫는다.
+let isAppQuitting = false;
+// 근태 heartbeat 를 멈추는 상태 세 가지 — 하나라도 참이면 멈춘다(판단은 이곳 한 곳, renderer 는 attendance:paused 로 따른다)
+//  - hiddenToTray: 예전엔 창 닫기=앱 종료=마지막 heartbeat=퇴근 시각이었다. 트레이로 숨겨도 그 판정을 그대로 지킨다
+//  - screenLocked / suspended: 잠금·절전 중
+let hiddenToTray = false;
+let screenLocked = false;
+let suspended = false;
+let heartbeatActive = false;
+
+function isAttendancePaused() {
+  return hiddenToTray || screenLocked || suspended;
+}
 
 function appWindowOpenHandler({ url }) {
   if (isAppWindowUrl(url)) return { action: 'allow' };
@@ -92,6 +106,8 @@ function createMainBrowserWindow() {
       nodeIntegration: false,
       // PDF 내장 뷰어 — 웹이 PDF·인쇄용으로 여는 about:blank 창은 이 설정을 그대로 복사한다(덮어쓸 수 없음, Electron window-open 문서)
       plugins: true,
+      // 트레이로 숨기거나 최소화해도 타이머를 늦추지 않는다 — 늦추면 실시간 연결 heartbeat 가 밀려 끊기고 알림이 안 온다
+      backgroundThrottling: false,
     },
   });
 }
@@ -105,11 +121,70 @@ function setupMainWindow() {
 
   // 페이지 로드 완료 시 heartbeat 타이머 (재)시작. 로그인/네비게이션마다 호출되나
   // startHeartbeat가 기존 타이머를 먼저 정리하므로 중복되지 않는다.
-  mainWindow.webContents.on('did-finish-load', () => startHeartbeat());
+  // 로그인/네비게이션마다 다시 로드되므로, 새 페이지에 지금 멈춤 상태를 알려 준다
+  mainWindow.webContents.on('did-finish-load', () => {
+    heartbeatActive = false;
+    syncHeartbeat();
+  });
+
+  // 사용자가 창을 쓰고 있으면 잠금·절전은 끝난 것 — unlock/resume 이벤트를 놓쳐도 근태가 영영 멈추지 않게
+  mainWindow.on('focus', () => {
+    // 잠금은 OS 에 직접 확인한다(잠긴 화면에서 focus 가 와도 풀지 않게)
+    if (powerMonitor.getSystemIdleState(1) !== 'locked') screenLocked = false;
+    suspended = false;
+    syncHeartbeat();
+  });
+
+  mainWindow.on('close', (e) => {
+    if (isAppQuitting) return;
+    e.preventDefault();
+    hideToTray();
+  });
 
   mainWindow.on('closed', () => {
     stopHeartbeat();
+    heartbeatActive = false;
     mainWindow = null;
+  });
+}
+
+/* ── 트레이 상주 ── */
+function hideToTray() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  // 숨기기 직전 마지막 heartbeat 1회 → 서버의 퇴근 시각 = 창을 닫은 시각(예전 '닫기=종료'와 같은 결과)
+  if (!isAttendancePaused()) sendHeartbeatTick();
+  hiddenToTray = true;
+  syncHeartbeat();
+  mainWindow.hide();
+}
+
+function showMainWindow() {
+  hiddenToTray = false;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  syncHeartbeat();
+}
+
+function createTray() {
+  if (tray) return;
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 16, height: 16 });
+  tray = new Tray(icon);
+  tray.setToolTip('CLIO');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'CLIO 열기', click: () => showMainWindow() },
+      { type: 'separator' },
+      { label: '종료', click: () => app.quit() },
+    ]),
+  );
+  // Windows 는 아이콘 클릭으로 바로 연다(메뉴는 오른쪽 클릭). macOS 는 클릭하면 메뉴가 뜬다
+  tray.on('click', () => {
+    if (process.platform !== 'darwin') showMainWindow();
   });
 }
 
@@ -124,6 +199,25 @@ function sendHeartbeatTick() {
   wc.send('attendance:heartbeat-tick');
 }
 
+/**
+ * 멈춤 상태에 맞춰 타이머를 켜고 끈다. 멈춤 → 재개로 바뀔 때만 즉시 1회 보낸다.
+ * renderer 에도 상태를 보내 재시도·재인증·페이지 재로드로 생기는 전송까지 막는다(타이머만 멈추면 그 경로가 새어 나간다).
+ */
+function syncHeartbeat() {
+  const paused = isAttendancePaused();
+  if (mainWindow && !mainWindow.isDestroyed() && isClioUrl(mainWindow.webContents.getURL())) {
+    mainWindow.webContents.send('attendance:paused', paused);
+  }
+  if (paused) {
+    stopHeartbeat();
+    heartbeatActive = false;
+  } else if (!heartbeatActive) {
+    heartbeatActive = true;
+    startHeartbeat();
+    sendHeartbeatTick();
+  }
+}
+
 function startHeartbeat() {
   stopHeartbeat();
   heartbeatTimer = setInterval(sendHeartbeatTick, HEARTBEAT_INTERVAL_MS);
@@ -133,129 +227,6 @@ function stopHeartbeat() {
   if (heartbeatTimer) {
     clearInterval(heartbeatTimer);
     heartbeatTimer = null;
-  }
-}
-
-/* ── 자동실행 (설계서 §4.1 §426) ── 설치 앱(packaged)에서만 지원. 개발 실행과 구분.
- *
- * ⚠️ macOS 13+(Tahoe 포함)의 app.setLoginItemSettings는 내부적으로 SMAppService를 쓰며
- * '코드 서명된 앱'을 요구한다. 미서명 배포(현재 CLIO)에서는 등록이 거부되어 status가
- * 'not-found'로 '조용히 실패'한다(실측: write(true) 직후에도 status=not-found, 재부팅 시
- * 자동실행 안 됨). 따라서 macOS는 setLoginItemSettings 대신
- * ~/Library/LaunchAgents/kr.clio.desktop.plist 를 직접 생성/삭제하는 구식 launchd 방식으로
- * 등록한다. 서명 없이 동작하며, 로그인 시 launchd가 LaunchAgents 폴더의 plist를 자동 로드한다.
- * 상태(read)는 plist 파일 존재로 판정한다(즉시 반영, UI 되돌아감 없음).
- * Windows 등은 기존 setLoginItemSettings가 정상 동작하므로 유지한다.
- * 실제 OS 반영값은 auto-launch.log로 남겨 실기기에서 확정 검증한다(추측 금지). */
-
-const AUTO_LAUNCH_LABEL = 'kr.clio.desktop'; // build.appId와 동일
-
-// userData/auto-launch.log 에 실측 스냅샷 기록 (기능에 영향 주지 않는 보조 진단)
-function logAutoLaunch(action, snapshot) {
-  try {
-    const line = `[${new Date().toISOString()}] ${action} ${JSON.stringify(snapshot)}\n`;
-    fs.appendFileSync(path.join(app.getPath('userData'), 'auto-launch.log'), line);
-  } catch {
-    /* 로그 실패는 무시 */
-  }
-}
-
-// ── macOS: LaunchAgent(plist) 방식 ──
-function macLaunchAgentPath() {
-  return path.join(os.homedir(), 'Library', 'LaunchAgents', `${AUTO_LAUNCH_LABEL}.plist`);
-}
-
-// 설치된 .app 번들 경로 (exe = …/CLIO.app/Contents/MacOS/CLIO → …/CLIO.app)
-function macAppBundlePath() {
-  const exe = app.getPath('exe');
-  const marker = '/Contents/MacOS/';
-  const idx = exe.indexOf(marker);
-  return idx === -1 ? null : exe.slice(0, idx);
-}
-
-// open -a 로 .app 을 띄운다(이미 실행 중이면 중복 실행 안 함, Dock 정상)
-function macBuildPlist(appBundle) {
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-    '<plist version="1.0">',
-    '<dict>',
-    '  <key>Label</key>',
-    `  <string>${AUTO_LAUNCH_LABEL}</string>`,
-    '  <key>ProgramArguments</key>',
-    '  <array>',
-    '    <string>/usr/bin/open</string>',
-    '    <string>-a</string>',
-    `    <string>${appBundle}</string>`,
-    '  </array>',
-    '  <key>RunAtLoad</key>',
-    '  <true/>',
-    '</dict>',
-    '</plist>',
-    '',
-  ].join('\n');
-}
-
-function macReadAutoLaunch() {
-  const p = macLaunchAgentPath();
-  const enabled = fs.existsSync(p);
-  logAutoLaunch('read', { enabled, status: enabled ? 'plist-present' : 'plist-absent', path: p });
-  return { openAtLogin: enabled, supported: true, requiresApproval: false };
-}
-
-function macWriteAutoLaunch(enabled) {
-  const p = macLaunchAgentPath();
-  const appBundle = macAppBundlePath();
-  if (enabled && !appBundle) {
-    logAutoLaunch('write-error', { message: 'app bundle path not resolved', exe: app.getPath('exe') });
-    return { openAtLogin: false, supported: false };
-  }
-  if (enabled) {
-    fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, macBuildPlist(appBundle), 'utf8');
-  } else if (fs.existsSync(p)) {
-    fs.unlinkSync(p);
-  }
-  const nowEnabled = fs.existsSync(p);
-  logAutoLaunch(`write(${!!enabled})`, {
-    enabled: nowEnabled,
-    status: nowEnabled ? 'plist-present' : 'plist-absent',
-    appBundle,
-  });
-  return { openAtLogin: nowEnabled, supported: true, requiresApproval: false };
-}
-
-// ── Windows 등: 기존 setLoginItemSettings (정상 동작) ──
-function nativeReadAutoLaunch() {
-  const s = app.getLoginItemSettings();
-  logAutoLaunch('read', { openAtLogin: s.openAtLogin, status: s.status ?? null });
-  return { openAtLogin: s.openAtLogin, supported: true, requiresApproval: false };
-}
-
-function nativeWriteAutoLaunch(enabled) {
-  app.setLoginItemSettings({ openAtLogin: !!enabled });
-  const s = app.getLoginItemSettings();
-  logAutoLaunch(`write(${!!enabled})`, { openAtLogin: s.openAtLogin, status: s.status ?? null });
-  return { openAtLogin: s.openAtLogin, supported: true, requiresApproval: false };
-}
-
-function readAutoLaunch() {
-  if (!app.isPackaged) return { openAtLogin: false, supported: false };
-  try {
-    return process.platform === 'darwin' ? macReadAutoLaunch() : nativeReadAutoLaunch();
-  } catch (e) {
-    logAutoLaunch('read-error', { message: String(e && e.message) });
-    return { openAtLogin: false, supported: false };
-  }
-}
-
-function writeAutoLaunch(enabled) {
-  if (!app.isPackaged) return { openAtLogin: false, supported: false };
-  try {
-    return process.platform === 'darwin' ? macWriteAutoLaunch(enabled) : nativeWriteAutoLaunch(enabled);
-  } catch (e) {
-    logAutoLaunch('write-error', { message: String(e && e.message) });
-    return { openAtLogin: false, supported: false };
   }
 }
 
@@ -275,31 +246,24 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   // 두 번째 실행 시도 시 기존 창을 활성화
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
+  app.on('second-instance', () => showMainWindow());
+
+  // Windows 알림이 이 앱 이름으로 뜨게(설치 바로가기의 앱 ID = build.appId 와 같아야 함)
+  if (process.platform === 'win32') app.setAppUserModelId(AUTO_LAUNCH_LABEL);
 
   app.whenReady().then(() => {
     createWindow();
+    createTray();
 
     // 절전/화면잠금 중엔 tick 중단, 복귀 시 재개 + 즉시 1회 (설계 §4.1 절전/계정전환 처리)
-    powerMonitor.on('suspend', stopHeartbeat);
-    powerMonitor.on('resume', () => {
-      startHeartbeat();
-      sendHeartbeatTick();
-    });
-    powerMonitor.on('lock-screen', stopHeartbeat);
-    powerMonitor.on('unlock-screen', () => {
-      startHeartbeat();
-      sendHeartbeatTick();
-    });
+    // 잠긴 채 절전했다가 깨어나도 잠금 해제 전에는 재개하지 않는다(상태를 따로 기억)
+    powerMonitor.on('suspend', () => { suspended = true; syncHeartbeat(); });
+    powerMonitor.on('resume', () => { suspended = false; syncHeartbeat(); });
+    powerMonitor.on('lock-screen', () => { screenLocked = true; syncHeartbeat(); });
+    powerMonitor.on('unlock-screen', () => { screenLocked = false; syncHeartbeat(); });
 
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
-    });
+    // macOS Dock 아이콘 클릭 — 숨긴 창을 다시 띄운다
+    app.on('activate', () => showMainWindow());
   });
 
   app.on('window-all-closed', () => {
@@ -311,9 +275,11 @@ if (!gotSingleInstanceLock) {
   // 강제종료·방전 등으로 신호가 없어도 서버는 마지막 수신 heartbeat를 퇴근으로 쓰므로 안전망이 있다.
   let isQuittingAttendance = false;
   app.on('before-quit', (e) => {
+    isAppQuitting = true; // 이후 창 닫기는 트레이로 숨기지 않고 실제로 닫는다
     if (isQuittingAttendance) return;
     const wc = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
-    if (!wc || !isClioUrl(wc.getURL())) return;
+    // 트레이에 숨긴 채(또는 잠금·절전 중) 종료하면 마지막 heartbeat 를 보내지 않는다 — 퇴근 시각은 창을 닫은 시각 그대로
+    if (!wc || !isClioUrl(wc.getURL()) || isAttendancePaused()) return;
     e.preventDefault();
     isQuittingAttendance = true;
     wc.send('attendance:app-quitting');
@@ -321,6 +287,19 @@ if (!gotSingleInstanceLock) {
   });
 
   /* ── IPC 핸들러 ── */
+
+  // 페이지가 처음 뜰 때 지금 멈춤 상태를 묻는다(did-finish-load 신호보다 먼저 첫 전송을 하려는 경우 대비)
+  ipcMain.handle('attendance:getPaused', (event) => {
+    if (!isClioSender(event)) return false;
+    return isAttendancePaused();
+  });
+
+  // 시스템 알림을 눌렀을 때 트레이에 숨긴 창을 다시 띄운다(sender 출처 검증 후에만)
+  ipcMain.handle('window:show', (event) => {
+    if (!isClioSender(event)) return false;
+    showMainWindow();
+    return true;
+  });
 
   // 자동실행 상태 조회/변경 (sender 출처 검증 후에만)
   ipcMain.handle('attendance:getAutoLaunch', (event) => {

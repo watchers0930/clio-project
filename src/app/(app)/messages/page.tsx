@@ -8,6 +8,7 @@ import { useMessageFiles } from '@/hooks/use-message-files';
 import { useToast } from '@/components/ui/toast';
 import { useMessageInserts } from '@/hooks/use-message-inserts';
 import { MESSAGES_READ_EVENT, useUnreadMessages } from '@/hooks/use-unread-messages';
+import { OPEN_CHANNEL_EVENT } from '@/hooks/use-incoming-message-alerts';
 import { ConfirmDialog } from '@/components/ui';
 import { FileShareModal } from '@/components/messages/message-file-modals';
 import {
@@ -192,13 +193,6 @@ export default function MessagesPage() {
           if (apiMsgs.length === old.length) {
             if (old.length === 0 || old[old.length - 1]?.id === apiMsgs[apiMsgs.length - 1]?.id) return prev;
           }
-          // 새 메시지가 있으면 브라우저 알림
-          if (old.length > 0 && apiMsgs.length > old.length) {
-            const newest = apiMsgs[apiMsgs.length - 1];
-            if (newest && !newest.isOwn && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-              new Notification('CLIO 새 메시지', { body: `${newest.sender}: ${newest.content}`, icon: '/favicon.ico' });
-            }
-          }
           return { ...prev, [channelId]: apiMsgs };
         });
         // 조회 API 가 last_read_at 을 갱신했으므로 메뉴 뱃지·이 화면 목록에 다시 세라고 알림
@@ -214,23 +208,32 @@ export default function MessagesPage() {
     setShowSidebar(false);
     await fetchMessages(channelId);
   };
-
-  // 브라우저 알림 권한 요청
-  useEffect(() => {
-    if (!currentUser) return;
-    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
-      Notification.requestPermission();
-    }
-  }, [currentUser]);
+  const openChannelRef = useRef(openChannel);
+  useEffect(() => { openChannelRef.current = openChannel; });
 
   // 뱃지를 보고 들어왔을 때 가장 최근 안 읽은 채널 자동 열기 — 안 읽은 수를 처음 성공적으로 받았을 때 한 번
   useEffect(() => {
     if (!unreadLoaded || initialOpenDoneRef.current) return;
     initialOpenDoneRef.current = true;
-    if (latestUnreadChannel && !activeChannelRef.current && !userPickedRef.current) void openChannel(latestUnreadChannel);
+    // 새 알림 모달·시스템 알림에서 고른 방(?channel=)이 있으면 그 방, 없으면 가장 최근 안 읽은 방 — 권한은 조회 API 가 확인
+    const requested = new URLSearchParams(window.location.search).get('channel');
+    const target = requested || latestUnreadChannel;
+    if (target && !activeChannelRef.current && !userPickedRef.current) void openChannel(target);
     // openChannel 은 매 렌더 새로 만들어지지만 첫 판단 시점에만 실행하면 된다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unreadLoaded, latestUnreadChannel]);
+
+  // 메시지 화면을 띄워 둔 채 시스템 알림을 누르면 그 방을 연다
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (typeof id !== 'string' || !id) return;
+      userPickedRef.current = true;
+      void openChannelRef.current(id);
+    };
+    window.addEventListener(OPEN_CHANNEL_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_CHANNEL_EVENT, onOpen);
+  }, []);
 
   // 이미 예약돼 있으면 그 예약에 합친다(계속 몰려도 300ms 안에는 반드시 한 번 실행)
   const coalesced = (key: string, run: () => void) => {
