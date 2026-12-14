@@ -77,8 +77,9 @@ export default function MessagesPage() {
       if (chRes.ok) {
         const json = await chRes.json();
         const previous = new Map(channelsRef.current.map((c) => [c.id, c.lastMessage]));
-        setChannels((json.data ?? []).map((c: { id: string; name: string; type: string }) => ({
-          id: c.id, name: c.name,
+        setChannels((json.data ?? []).map((c: { id: string; name: string; type: string; peerUserId?: string; peerName?: string | null }) => ({
+          // 1:1 대화방은 '나, 상대' 대신 상대 이름으로 보인다
+          id: c.id, name: (c.type === 'direct' && c.peerName) || c.name, peerUserId: c.peerUserId,
           type: c.type === 'direct' ? 'dm' as const : c.type === 'group' ? 'group' as const : 'department' as const,
           unread: 0, // 화면 표시는 useUnreadMessages 의 서버 값으로 채운다(channelsView)
           lastMessage: previous.get(c.id) ?? '', avatar: c.name?.charAt(0),
@@ -289,6 +290,14 @@ export default function MessagesPage() {
   );
   const activeChannelData = channelsView.find(c => c.id === activeChannel);
   const dmChannels = channelsView.filter(c => c.type === 'dm' || c.type === 'group');
+  // 보낸 사람별 안 읽은 수(1:1 대화방 기준) — 조직 목록의 사람 이름 옆에 각각 표시
+  const unreadByUser = useMemo(() => {
+    const byUser: Record<string, number> = {};
+    for (const c of channelsView) {
+      if (c.type === 'dm' && c.peerUserId && c.unread > 0) byUser[c.peerUserId] = (byUser[c.peerUserId] ?? 0) + c.unread;
+    }
+    return byUser;
+  }, [channelsView]);
   const conversationLabel = activeChannelData?.name ?? '현재 대화';
 
   if (loading) {
@@ -321,6 +330,7 @@ export default function MessagesPage() {
         expandedDepts={expandedDepts}
         unassigned={unassigned}
         dmChannels={dmChannels}
+        unreadByUser={unreadByUser}
         activeChannel={activeChannel}
         onCloseSidebar={() => setShowSidebar(false)}
         onToggleDept={toggleDept}

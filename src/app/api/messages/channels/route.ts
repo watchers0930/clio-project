@@ -9,14 +9,41 @@ import { normalizeMemberIds, resolveChannelMemberIds } from '@/lib/messages/chan
 
 const MAX_GROUP_NAME_LENGTH = 100;
 
+type AdminClient = ReturnType<typeof createAdminSupabaseClient>;
+
 // 멤버를 못 넣은 새 채널을 지운다 — 실패하면 빈 채널이 남으므로 로그로 남긴다
-async function rollbackChannel(admin: ReturnType<typeof createAdminSupabaseClient>, channelId: string) {
+async function rollbackChannel(admin: AdminClient, channelId: string) {
   const { error } = await admin.from('channels').delete().eq('id', channelId);
   if (error) console.error('[channels/POST] rollback failed:', channelId, error.message);
 }
 
 /**
- * GET /api/messages/channels — 내가 속한 채널 목록
+ * 1:1 대화방별 상대(나 아닌 멤버) — 화면이 사람 이름 옆에 안 읽은 수를 달 때 쓴다.
+ * 실패해도 목록 자체는 내려주도록 빈 값으로 돌려준다(뱃지만 대화방 목록에 남음).
+ */
+async function loadDirectPeers(admin: AdminClient, channelIds: string[], authUserId: string) {
+  const peers = new Map<string, { id: string; name: string | null }>();
+  if (channelIds.length === 0) return peers;
+  const { data: rows, error } = await admin
+    .from('channel_members')
+    .select('channel_id, user_id')
+    .in('channel_id', channelIds)
+    .neq('user_id', authUserId);
+  if (error || !rows) return peers;
+  const userIds = [...new Set(rows.map((r) => r.user_id).filter((id): id is string => Boolean(id)))];
+  const { data: users } = userIds.length > 0
+    ? await admin.from('users').select('id, name').in('id', userIds)
+    : { data: [] as Array<{ id: string; name: string | null }> };
+  const names = new Map((users ?? []).map((u) => [u.id, u.name]));
+  for (const row of rows) {
+    if (!row.channel_id || !row.user_id || peers.has(row.channel_id)) continue;
+    peers.set(row.channel_id, { id: row.user_id, name: names.get(row.user_id) ?? null });
+  }
+  return peers;
+}
+
+/**
+ * GET /api/messages/channels — 내가 속한 채널 목록(1:1 대화방은 상대 peerUserId·peerName 포함)
  */
 export async function GET() {
   try {
@@ -49,7 +76,12 @@ export async function GET() {
 
     if (error) return NextResponse.json({ success: false, error: '채널 조회 실패' }, { status: 500 });
 
-    return NextResponse.json({ success: true, data: data ?? [] });
+    const channels = (data ?? []) as Array<{ id: string; type: string } & Record<string, unknown>>;
+    const peers = await loadDirectPeers(admin, channels.filter((c) => c.type === 'direct').map((c) => c.id), authUserId);
+    return NextResponse.json({
+      success: true,
+      data: channels.map((c) => (peers.has(c.id) ? { ...c, peerUserId: peers.get(c.id)!.id, peerName: peers.get(c.id)!.name } : c)),
+    });
   } catch {
     return NextResponse.json({ success: false, error: '채널 조회 중 오류' }, { status: 500 });
   }

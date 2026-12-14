@@ -4,6 +4,8 @@ export interface Channel {
   type: 'department' | 'dm' | 'group';
   unread: number;
   lastMessage?: string;
+  /** 1:1 대화방의 상대 — 조직 목록의 사람 이름 옆 뱃지에 쓴다 */
+  peerUserId?: string;
   avatar?: string;
 }
 

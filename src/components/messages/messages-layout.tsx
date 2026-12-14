@@ -31,6 +31,16 @@ export function SupportToolBanner() {
   );
 }
 
+/** 안 읽은 메시지 수 뱃지 — 0이면 아무것도 그리지 않는다 */
+function UnreadBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span className="ml-2 min-w-5 h-5 px-1.5 rounded-full bg-danger text-white text-xs flex items-center justify-center shrink-0 font-num">
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
 export function MessagesSidebar({
   showSidebar,
   currentUser,
@@ -38,6 +48,7 @@ export function MessagesSidebar({
   expandedDepts,
   unassigned,
   dmChannels,
+  unreadByUser,
   activeChannel,
   onCloseSidebar,
   onToggleDept,
@@ -51,6 +62,8 @@ export function MessagesSidebar({
   expandedDepts: Set<string>;
   unassigned: { id: string; name: string; email: string }[];
   dmChannels: Channel[];
+  /** 사람 id → 그 사람이 보낸 안 읽은 메시지 수(1:1 대화방) */
+  unreadByUser: Record<string, number>;
   activeChannel: string | null;
   onCloseSidebar: () => void;
   onToggleDept: (id: string) => void;
@@ -91,6 +104,8 @@ export function MessagesSidebar({
                 <Building2 size={14} className="text-primary" />
                 <span className="text-sm font-medium text-foreground">{dept.name}</span>
                 <span className="text-xs text-foreground-quaternary ml-auto">{dept.members.length}</span>
+                {/* 접혀 있어도 이 부서 사람이 보낸 안 읽은 메시지가 있음을 보이게 */}
+                {!expandedDepts.has(dept.id) && <UnreadBadge count={dept.members.reduce((sum, m) => sum + (unreadByUser[m.id] ?? 0), 0)} />}
               </button>
               {expandedDepts.has(dept.id) && dept.members.map((member) => {
                 const isMe = member.id === currentUser?.id;
@@ -103,10 +118,11 @@ export function MessagesSidebar({
                     <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${isMe ? 'bg-primary' : 'bg-foreground'}`}>
                       <span className="text-xs font-medium text-white">{member.name.charAt(0)}</span>
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-sm text-foreground truncate">{member.name}{isMe && <span className="text-primary ml-1 text-xs">(나)</span>}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-sm text-foreground truncate ${unreadByUser[member.id] ? 'font-semibold' : ''}`}>{member.name}{isMe && <span className="text-primary ml-1 text-xs">(나)</span>}</p>
                       <p className="text-[10px] text-foreground-quaternary truncate">{member.email}</p>
                     </div>
+                    {!isMe && <UnreadBadge count={unreadByUser[member.id] ?? 0} />}
                   </button>
                 );
               })}
@@ -124,7 +140,8 @@ export function MessagesSidebar({
                   <div className="w-7 h-7 rounded-full bg-foreground-secondary flex items-center justify-center shrink-0">
                     <span className="text-xs font-medium text-white">{member.name.charAt(0)}</span>
                   </div>
-                  <p className="text-sm text-foreground truncate">{member.name}</p>
+                  <p className={`flex-1 min-w-0 text-sm text-foreground truncate ${unreadByUser[member.id] ? 'font-semibold' : ''}`}>{member.name}</p>
+                  <UnreadBadge count={unreadByUser[member.id] ?? 0} />
                 </button>
               ))}
             </div>
@@ -144,7 +161,7 @@ export function MessagesSidebar({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between">
                         <span className={`text-sm truncate ${channel.unread > 0 ? 'font-semibold' : 'font-medium'} text-foreground`}>{channel.name}</span>
-                        {channel.unread > 0 && <span className="ml-2 w-5 h-5 rounded-full bg-danger text-white text-xs flex items-center justify-center shrink-0 font-num">{channel.unread}</span>}
+                        <UnreadBadge count={channel.unread} />
                       </div>
                       {channel.lastMessage && <p className="text-xs text-foreground-secondary truncate">{channel.lastMessage}</p>}
                     </div>
