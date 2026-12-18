@@ -34,7 +34,7 @@ export function BillOverwriteNotice({ preview, targets, agreed, disabled, onAgre
       <p className="text-[12px] text-amber-700">
         메모는 그대로 둡니다.
       </p>
-      <label className="flex items-center gap-2.5 text-[13px] font-medium text-amber-900">
+      <label className="text-[13px] font-medium text-amber-900" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 0 }}>
         <input type="checkbox" checked={agreed} disabled={disabled} onChange={(e) => onAgree(e.target.checked)} />
         기존 기록을 덮어쓰는 데 동의합니다
       </label>

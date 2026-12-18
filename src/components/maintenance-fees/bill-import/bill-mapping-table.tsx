@@ -31,6 +31,9 @@ function selectValue(d: RowDecision | undefined): string {
   return d.mode === 'new' ? 'new' : d.itemId;
 }
 
+// 전역 label{display:inline-block; margin-bottom} 가 @layer 밖이라 flex·gap 유틸이 먹지 않는다 → 인라인 스타일
+const checkLabel: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, paddingTop: 10, marginBottom: 0 };
+
 /** 이 달 기존 기록 → 고지서 값 */
 function BeforeAfter({ row, before }: { row: BillRow; before: ExistingEntry | null }) {
   if (!before) return <span className="text-foreground-tertiary">새 기록</span>;
@@ -95,7 +98,7 @@ export function BillMappingTable({ preview, decisions, blockers, disabled, onDec
                     {won(row.amount)}
                   </td>
                   <td style={td}>
-                    {/* 오류 영역은 비어 있어도 live region 으로 남아야 해서 gap 대신 margin 으로 간격을 둔다 */}
+                    {/* 오류 영역은 비어 있어도 live region 으로 남아야 해서 gap 대신 padding 으로 간격을 둔다(클리오 전역 margin·label 규칙이 @layer 밖이라 mt·flex 유틸 무효) */}
                     <div className="flex flex-col">
                       <select
                         value={selectValue(d)}
@@ -119,19 +122,19 @@ export function BillMappingTable({ preview, decisions, blockers, disabled, onDec
                         ))}
                       </select>
                       {d?.mode === 'existing' && item && item.name !== row.name && (
-                        <label className="mt-2.5 flex items-center gap-2.5 text-[12px] text-foreground-secondary">
+                        <label className="text-[12px] text-foreground-secondary" style={checkLabel}>
                           <input type="checkbox" checked={d.rename} disabled={disabled} onChange={(e) => onRename(row.index, e.target.checked)} />
                           항목 이름을 &lsquo;{row.name}&rsquo;(으)로 변경 (지난 기록도 새 이름으로 보입니다)
                         </label>
                       )}
                       {hint && (
-                        <p id={hintId} className="mt-2.5 text-[12px] text-foreground-tertiary">
+                        <p id={hintId} className="pt-2.5 text-[12px] text-foreground-tertiary">
                           {hint}
                         </p>
                       )}
                       <div id={errId} aria-live="polite">
                         {rowBlockers.map((b, n) => (
-                          <p key={n} className="mt-2.5 text-[12px] text-red-500">
+                          <p key={n} className="pt-2.5 text-[12px] text-red-500">
                             {b.message}
                           </p>
                         ))}
