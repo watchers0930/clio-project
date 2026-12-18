@@ -3,6 +3,7 @@ import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getAuthUserId } from '@/lib/auth-helper';
 import type { MemoGraphData, GraphNode, GraphLink } from '@/types/memo-graph';
+import { pickSemanticLinks, type SimilarityPair } from '@/lib/memos/semantic-links';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function rawFrom(admin: ReturnType<typeof createAdminSupabaseClient>, table: string): any {
@@ -65,7 +66,9 @@ function titleOverlapScore(titleA: string, titleB: string): number {
 }
 
 const TITLE_THRESHOLD = 0.15;
-const SEMANTIC_THRESHOLD = 0.70;
+// 의미 연결: 메모마다 가장 비슷한 상위 3개(0.40 이상) — 고정 기준 0.70 은 운영 실측에서 의미 연결 0개(lib/memos/semantic-links)
+const SEMANTIC_MIN = 0.40;
+const SEMANTIC_TOP_K = 3;
 
 export async function GET() {
   try {
@@ -119,8 +122,9 @@ export async function GET() {
       hasEmbedding: embeddingMap.has(m.id),
     }));
 
-    // 링크 생성: 모든 쌍 비교
+    // 링크 생성: 모든 쌍 비교 — 제목 연결이 우선, 나머지 쌍은 의미 유사도 후보로 모아 상위 k 개만
     const links: GraphLink[] = [];
+    const semanticCandidates: SimilarityPair[] = [];
     for (let i = 0; i < memos.length; i++) {
       for (let j = i + 1; j < memos.length; j++) {
         const a = memos[i];
@@ -136,16 +140,14 @@ export async function GET() {
           continue;
         }
 
-        // 2순위: 임베딩 의미 유사도 → 점선 (semantic)
+        // 2순위: 임베딩 의미 유사도 → 점선 (semantic) 후보
         const vecA = embeddingMap.get(a.id);
         const vecB = embeddingMap.get(b.id);
-        if (vecA && vecB) {
-          const sim = cosineSimilarity(vecA, vecB);
-          if (sim >= SEMANTIC_THRESHOLD) {
-            links.push({ source: a.id, target: b.id, similarity: sim, type: 'semantic' });
-          }
-        }
+        if (vecA && vecB) semanticCandidates.push({ a: a.id, b: b.id, sim: cosineSimilarity(vecA, vecB) });
       }
+    }
+    for (const p of pickSemanticLinks(semanticCandidates, SEMANTIC_MIN, SEMANTIC_TOP_K)) {
+      links.push({ source: p.a, target: p.b, similarity: p.sim, type: 'semantic' });
     }
 
     const data: MemoGraphData = { nodes, links };

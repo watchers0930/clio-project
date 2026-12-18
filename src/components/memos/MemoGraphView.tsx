@@ -9,11 +9,11 @@ import { BG_COLOR } from '@/lib/utils/graph-hull';
 import { useMemoCluster } from '@/hooks/useMemoCluster';
 import { useMemoGraphPainter } from '@/hooks/useMemoGraphPainter';
 import { useMemoProposalDocument } from '@/hooks/useMemoProposalDocument';
-import type { LabelDir } from '@/hooks/useMemoGraphPainter';
+import { useMemoGraphSimulation } from '@/hooks/useMemoGraphSimulation';
 import MemoGraphControls from './memo-graph-controls';
 import { MemoGraphOverlays } from './memo-graph-overlays';
 import { MemoGraphStage } from './memo-graph-stage';
-import { computeClusterLabelPositions, computeLabelDirections, pinNodePositions } from './memo-graph-layout';
+import { computeClusterLabelPositions } from './memo-graph-layout';
 import type { ClusterLabelPosition } from './memo-graph-layout';
 
 const ForceGraph2D = dynamic(() => import('react-force-graph-2d'), { ssr: false });
@@ -51,14 +51,6 @@ export default function MemoGraphView({
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
   const selectedIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => { selectedIdsRef.current = selectedIds; }, [selectedIds]);
-
-  // 노드별 라벨 방향 (그리디 충돌 회피 결과)
-  const labelDirRef = useRef<Map<string, LabelDir>>(new Map());
-
-  // 초기 로드 여부 — zoomToFit/라벨계산은 첫 번째 engineStop에서만 실행
-  const isFirstStop = useRef(true);
-  const centerXRef = useRef(0);
-  useEffect(() => { isFirstStop.current = true; }, [data.nodes, data.links]);
 
   // 임계값 슬라이더 (클라이언트 필터링)
   const [threshold, setThreshold] = useState(0);
@@ -114,13 +106,15 @@ export default function MemoGraphView({
   // 클러스터 탐지 + AI 명명
   const clusters = useMemoCluster(data.nodes, data.links);
 
-  // 임계값 필터링 — title 링크는 항상 표시
+  // 임계값 필터링 — title 링크는 항상 표시. 노드 크기·강조·로컬 그룹도 이 '보이는 연결' 기준(숨긴 선이 남지 않게)
+  const visibleLinks = useMemo(
+    () => data.links.filter((l) => l.type === 'title' || l.similarity >= threshold),
+    [data.links, threshold],
+  );
   const filteredGraphData = useMemo(() => ({
     nodes: data.nodes as unknown as object[],
-    links: data.links.filter(
-      (l) => l.type === 'title' || l.similarity >= threshold
-    ) as unknown as object[],
-  }), [data.nodes, data.links, threshold]);
+    links: visibleLinks as unknown as object[],
+  }), [data.nodes, visibleLinks]);
 
   const validNodeIds = useMemo(() => new Set(data.nodes.map((node) => node.id)), [data.nodes]);
 
@@ -140,14 +134,14 @@ export default function MemoGraphView({
   const relatedNodeIds = useMemo(() => {
     if (!focusNodeId) return null;
     const ids = new Set<string>([focusNodeId]);
-    data.links.forEach((link) => {
+    visibleLinks.forEach((link) => {
       const sourceId = typeof link.source === 'string' ? link.source : (link.source as ForceGraphNode).id;
       const targetId = typeof link.target === 'string' ? link.target : (link.target as ForceGraphNode).id;
       if (sourceId === focusNodeId) ids.add(targetId);
       if (targetId === focusNodeId) ids.add(sourceId);
     });
     return ids;
-  }, [data.links, focusNodeId]);
+  }, [visibleLinks, focusNodeId]);
 
   const effectiveGraphMode = graphMode === 'local' && focusNodeId ? 'local' : 'global';
 
@@ -209,50 +203,23 @@ export default function MemoGraphView({
     setActiveNodeId(null);
   }, [onSelectedIdsChange]);
 
-  // 시뮬레이션 시작 전 반발력·링크 거리 설정
-  useEffect(() => {
-    const t = setTimeout(() => {
-      if (!fgRef.current) return;
-      const chargeForce = fgRef.current.d3Force('charge');
-      const linkForce = fgRef.current.d3Force('link');
-      chargeForce?.strength?.(-35);
-      linkForce?.distance?.(40);
-    }, 50);
-    return () => clearTimeout(t);
-  }, [data.nodes, data.links]);
+  // 움직이는 동안 클러스터 이름도 따라오게(너무 잦지 않게 0.15초 간격)
+  const lastLabelUpdateRef = useRef(0);
+  const handleTick = useCallback(() => {
+    if (!showClusters) return;
+    const now = Date.now();
+    if (now - lastLabelUpdateRef.current < 150) return;
+    lastLabelUpdateRef.current = now;
+    updateClusterLabelPositions();
+  }, [showClusters, updateClusterLabelPositions]);
+
+  // 옵시디언처럼 살아 있는 그래프 — 힘 설정·연결 수·마우스 강조·첫 화면 맞춤(useMemoGraphSimulation). 힘을 끄거나 위치를 고정하지 않는다
+  const { degree, hoverNodeId, hoverHighlightIds, onNodeHover, onEngineTick, markUserInteracted } =
+    useMemoGraphSimulation({ fgRef, nodes: data.nodes, links: visibleLinks, onTick: handleTick });
 
   const handleEngineStop = useCallback(() => {
-    if (!fgRef.current) return;
-    type PosNode = { id: string; x?: number; y?: number; fx?: number; fy?: number };
-    const allNodes = data.nodes as unknown as PosNode[];
-
-    pinNodePositions(allNodes, data.links);
-
-    fgRef.current.d3Force('link', null);
-    fgRef.current.d3Force('charge', null);
-    fgRef.current.d3Force('center', null);
-
-    if (isFirstStop.current) {
-      isFirstStop.current = false;
-
-      // ── 그리디 라벨 충돌 회피 — 첫 로드 때만 실행 ─────────
-      const { dirs, centerX } = computeLabelDirections(allNodes, data.links);
-      centerXRef.current = centerX;
-      labelDirRef.current = dirs;
-      // ────────────────────────────────────────────────────────
-      setTimeout(() => {
-        fgRef.current?.zoomToFit(300, 40);
-        setTimeout(() => {
-          const z = fgRef.current?.zoom();
-          if (z) fgRef.current?.zoom(z * 0.8, 200);
-        }, 150);
-      }, 0);
-    }
-
-    if (showClusters) {
-      updateClusterLabelPositions();
-    }
-  }, [data.nodes, data.links, showClusters, updateClusterLabelPositions]);
+    if (showClusters) updateClusterLabelPositions();
+  }, [showClusters, updateClusterLabelPositions]);
 
   const handleZoomIn  = useCallback(() => { fgRef.current?.zoom(fgRef.current.zoom() * 1.3, 300); }, []);
   const handleZoomOut = useCallback(() => { fgRef.current?.zoom(fgRef.current.zoom() / 1.3, 300); }, []);
@@ -263,7 +230,9 @@ export default function MemoGraphView({
     nodes: data.nodes as unknown as ForceGraphNode[],
     clusters,
     selectedIdsRef,
-    labelDirRef,
+    degree,
+    hoverNodeId,
+    hoverHighlightIds,
     visibleNodeIds,
     relatedNodeIds,
     showClusters,
@@ -315,7 +284,7 @@ export default function MemoGraphView({
         showClusters={showClusters}
         thresholdControl={<MemoGraphControls threshold={threshold} onChange={setThreshold} />}
         graphCanvas={(
-          <div ref={containerRef} className="absolute inset-0">
+          <div ref={containerRef} className="absolute inset-0" onWheel={markUserInteracted} onPointerDown={markUserInteracted}>
             {dimensions.width > 0 && <ForceGraph2D
               ref={fgRef as MutableRefObject<ForceGraphMethods<Record<string, unknown>, Record<string, unknown>> | undefined>}
               graphData={filteredGraphData}
@@ -328,22 +297,22 @@ export default function MemoGraphView({
               linkCanvasObjectMode={() => 'replace'}
               onRenderFramePost={paintHulls}
               onNodeClick={handleNodeClick}
+              onNodeHover={onNodeHover}
               onBackgroundClick={handleBackgroundClick}
               onEngineStop={handleEngineStop}
+              onEngineTick={onEngineTick}
               onZoomEnd={() => {
                 if (showClusters) updateClusterLabelPositions();
               }}
               nodeLabel={() => ''}
-              warmupTicks={120}
-              cooldownTicks={20}
-              d3VelocityDecay={0.8}
+              warmupTicks={60}
+              d3VelocityDecay={0.35}
               nodeRelSize={5}
               onNodeDragEnd={(node) => {
-                const n = node as ForceGraphNode & { x?: number; y?: number; fx?: number; fy?: number };
-                n.fx = n.x;
-                n.fy = n.y;
-                const dir = (n.x ?? 0) <= centerXRef.current ? 'left' : 'right';
-                labelDirRef.current.set((n as ForceGraphNode).id, dir);
+                // 놓으면 다시 힘을 따른다(고정하지 않음) — 옵시디언처럼 제자리로 출렁이며 돌아감
+                const n = node as ForceGraphNode & { fx?: number; fy?: number };
+                n.fx = undefined;
+                n.fy = undefined;
                 if (showClusters) updateClusterLabelPositions();
               }}
             />}

@@ -5,40 +5,58 @@ import type { MutableRefObject } from 'react';
 import type { ForceGraphNode, ForceGraphLink, ClusterInfo } from '@/types/memo-graph';
 import { NODE_COLOR, LINK_TITLE, LINK_DASHED, LINK_SEMANTIC, convexHull, hullColor } from '@/lib/utils/graph-hull';
 
-export type LabelDir = 'right' | 'left' | 'top' | 'bottom';
-
 interface PainterOptions {
   nodes: ForceGraphNode[];
   clusters: ClusterInfo[];
   selectedIdsRef: MutableRefObject<Set<string>>;
-  labelDirRef: MutableRefObject<Map<string, LabelDir>>;
+  /** 메모별 연결 수 — 노드 크기(옵시디언처럼 연결이 많을수록 큼) */
+  degree: Map<string, number>;
+  /** 마우스를 올린 메모 */
+  hoverNodeId?: string | null;
+  /** 마우스를 올린 메모 + 이웃 — 있으면 그 밖은 흐리게 */
+  hoverHighlightIds?: Set<string> | null;
   visibleNodeIds?: Set<string> | null;
   relatedNodeIds?: Set<string> | null;
   showClusters?: boolean;
+}
+
+// 이름은 확대할수록 서서히 나타난다(옵시디언 text fade) — 이 배율부터 보이기 시작해 +0.8 에서 다 보임
+const LABEL_FADE_FROM = 1.1;
+const LABEL_MAX = 20;
+
+/** 연결 수 → 반지름(그래프 좌표) */
+export function nodeRadius(deg: number): number {
+  return 2.6 + Math.min(Math.sqrt(deg) * 1.4, 5.4);
 }
 
 export function useMemoGraphPainter({
   nodes,
   clusters,
   selectedIdsRef,
-  labelDirRef,
+  degree,
+  hoverNodeId = null,
+  hoverHighlightIds = null,
   visibleNodeIds = null,
   relatedNodeIds = null,
   showClusters = false,
 }: PainterOptions) {
-  const paintNode = useCallback((node: object, ctx: CanvasRenderingContext2D) => {
+  const paintNode = useCallback((node: object, ctx: CanvasRenderingContext2D, globalScale: number) => {
     const n = node as ForceGraphNode & { x: number; y: number };
     const color = NODE_COLOR[n.color] ?? NODE_COLOR.default;
     const isMulti = selectedIdsRef.current.has(n.id);
     const isVisible = !visibleNodeIds || visibleNodeIds.has(n.id);
     const isRelated = !relatedNodeIds || relatedNodeIds.has(n.id);
-    const r = isMulti ? 4.4 : isRelated ? 3.1 : 2.4;
-    const baseAlpha = isVisible ? (isRelated ? 'DD' : '66') : '24';
+    // 강조는 보이는 노드에만(로컬 범위 밖 노드를 밝히지 않음), 선택된 메모는 흐리게 하지 않음
+    const isHovered = isVisible && !!hoverHighlightIds?.has(n.id);
+    const dimmedByHover = !!hoverHighlightIds && !isHovered && !isMulti;
+    const base = nodeRadius(degree.get(n.id) ?? 0);
+    const r = isMulti ? base + 1.6 : base;
+    const alpha = dimmedByHover ? '33' : isVisible ? (isRelated ? 'DD' : '66') : '24';
 
-    if (isMulti) { ctx.shadowColor = color; ctx.shadowBlur = 12; }
+    if (isMulti || isHovered) { ctx.shadowColor = color; ctx.shadowBlur = isMulti ? 12 : 8; }
     ctx.beginPath();
     ctx.arc(n.x, n.y, r, 0, 2 * Math.PI);
-    ctx.fillStyle = isMulti ? color : color + baseAlpha;
+    ctx.fillStyle = isMulti || (isHovered && hoverHighlightIds) ? color : color + alpha;
     ctx.fill();
     if (isMulti) {
       ctx.strokeStyle = 'white';
@@ -47,24 +65,21 @@ export function useMemoGraphPainter({
     }
     ctx.shadowBlur = 0;
 
-    const label = n.title.length > 12 ? n.title.slice(0, 12) + '…' : n.title;
-    ctx.font = `500 6px "Paperlogy", "Noto Sans KR", sans-serif`;
-    ctx.fillStyle = isMulti ? '#0F172A' : isVisible ? (isRelated ? '#475569' : '#94A3B8') : 'rgba(148, 163, 184, 0.45)';
-    const dir = labelDirRef.current.get(n.id) ?? 'bottom';
-    if (dir === 'top') {
-      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-      ctx.fillText(label, n.x, n.y - r - 3);
-    } else if (dir === 'left') {
-      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-      ctx.fillText(label, n.x - r - 3, n.y);
-    } else if (dir === 'right') {
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(label, n.x + r + 3, n.y);
-    } else {
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      ctx.fillText(label, n.x, n.y + r + 3);
-    }
-  }, [labelDirRef, relatedNodeIds, selectedIdsRef, visibleNodeIds]);
+    // 이름: 노드 아래. 확대할수록 나타나고, 선택·강조된 메모는 항상 보인다
+    const fade = Math.max(0, Math.min(1, (globalScale - LABEL_FADE_FROM) / 0.8));
+    const emphasized = isMulti || isHovered || (!!relatedNodeIds && relatedNodeIds.has(n.id));
+    const labelAlpha = isMulti || isHovered ? 1 : dimmedByHover ? fade * 0.25 : emphasized ? 1 : fade;
+    if (labelAlpha <= 0.02) return;
+    const label = n.title.length > LABEL_MAX ? n.title.slice(0, LABEL_MAX) + '…' : n.title;
+    const fontPx = Math.max(4.5, 11 / globalScale);
+    ctx.font = `500 ${fontPx}px "Paperlogy", "Noto Sans KR", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.globalAlpha = labelAlpha;
+    ctx.fillStyle = isMulti ? '#0F172A' : isVisible ? '#334155' : 'rgba(148, 163, 184, 0.6)';
+    ctx.fillText(label, n.x, n.y + r + 2);
+    ctx.globalAlpha = 1;
+  }, [degree, hoverHighlightIds, relatedNodeIds, selectedIdsRef, visibleNodeIds]);
 
   const paintLink = useCallback((link: object, ctx: CanvasRenderingContext2D) => {
     const l = link as ForceGraphLink & { source: ForceGraphNode; target: ForceGraphNode };
@@ -78,6 +93,10 @@ export function useMemoGraphPainter({
       (visibleNodeIds.has(sourceId) && visibleNodeIds.has(targetId));
     const isRelated = !relatedNodeIds ||
       (relatedNodeIds.has(sourceId) && relatedNodeIds.has(targetId));
+    // 마우스를 올린 메모에 붙은 선만 밝게(옵시디언 강조)
+    const hoverOn = !!hoverHighlightIds;
+    // 마우스를 올린 메모에 직접 붙은 선만(이웃끼리의 선은 강조하지 않음)
+    const touchesHover = hoverOn && (sourceId === hoverNodeId || targetId === hoverNodeId);
 
     ctx.setLineDash(isTitle ? [] : [3, 4]);
     ctx.beginPath();
@@ -86,12 +105,12 @@ export function useMemoGraphPainter({
     ctx.strokeStyle = isVisible
       ? (isTitle ? LINK_TITLE : isSemantic ? LINK_SEMANTIC : LINK_DASHED)
       : 'rgba(203, 213, 225, 0.25)';
-    ctx.globalAlpha = isVisible ? (isRelated ? 1 : 0.45) : 0.22;
-    ctx.lineWidth = isRelated ? 1.1 : 0.9;
+    ctx.globalAlpha = hoverOn ? (touchesHover ? 1 : 0.12) : isVisible ? (isRelated ? 1 : 0.45) : 0.22;
+    ctx.lineWidth = touchesHover ? 1.6 : isRelated ? 1.1 : 0.9;
     ctx.stroke();
     ctx.globalAlpha = 1;
     ctx.setLineDash([]);
-  }, [relatedNodeIds, visibleNodeIds]);
+  }, [hoverHighlightIds, hoverNodeId, relatedNodeIds, visibleNodeIds]);
 
   const paintHulls = useCallback((ctx: CanvasRenderingContext2D) => {
     if (!showClusters || clusters.length === 0) return;
