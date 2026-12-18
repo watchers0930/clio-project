@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, powerMonitor, Tray, Menu, nativeImag
 const path = require('path');
 const { registerLocalFileIpc } = require('./local-files');
 const { registerMessagePopup } = require('./message-popup');
+const { setupAutoUpdate } = require('./auto-update');
 const { AUTO_LAUNCH_LABEL, readAutoLaunch, writeAutoLaunch } = require('./auto-launch');
 
 const CLIO_URL = 'https://clioai.vercel.app';
@@ -40,6 +41,8 @@ const HEARTBEAT_INTERVAL_MS = 180_000; // 3분 (설계서 §4.1) — main이 타
 let mainWindow = null;
 let heartbeatTimer = null;
 let tray = null;
+// 윈도우 자동 업데이트 — 로그인 등으로 클리오 페이지를 다시 불러올 때도 확인
+let autoUpdate = { checkSoon: () => {} };
 // 창 닫기를 누르면 앱을 끝내지 않고 트레이(작업 표시줄 아이콘)로 숨긴다 — 숨긴 동안에도 새 메시지·결재 알림을 받는다.
 // 진짜 종료(트레이 '종료'·Cmd+Q·OS 종료)일 때만 창을 닫는다.
 let isAppQuitting = false;
@@ -126,6 +129,7 @@ function setupMainWindow() {
   mainWindow.webContents.on('did-finish-load', () => {
     heartbeatActive = false;
     syncHeartbeat();
+    autoUpdate.checkSoon();
   });
 
   // 사용자가 창을 쓰고 있으면 잠금·절전은 끝난 것 — unlock/resume 이벤트를 놓쳐도 근태가 영영 멈추지 않게
@@ -255,6 +259,7 @@ if (!gotSingleInstanceLock) {
   app.whenReady().then(() => {
     createWindow();
     createTray();
+    autoUpdate = setupAutoUpdate({ getMainWindow: () => mainWindow });
 
     // 절전/화면잠금 중엔 tick 중단, 복귀 시 재개 + 즉시 1회 (설계 §4.1 절전/계정전환 처리)
     // 잠긴 채 절전했다가 깨어나도 잠금 해제 전에는 재개하지 않는다(상태를 따로 기억)

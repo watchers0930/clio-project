@@ -1,18 +1,12 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
 import { Monitor, Download } from 'lucide-react';
-import { bannerTarget, type BannerTarget, type ElectronBridgeShape } from '@/lib/desktop/banner-target';
+import { useBannerTarget } from '@/hooks/use-banner-target';
 
 // 설치 파일 다운로드 URL(.dmg/.exe)은 빌드·호스팅 후 env로 주입한다.
 // OS별로 분리: macOS=dmg, Windows=exe. 해당 OS URL 미설정이면 배너를 노출하지 않는다(안전).
 const MAC_URL = process.env.NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL ?? '';
 const WIN_URL = process.env.NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL_WIN ?? '';
-
-// getSnapshot 규칙상 동일 환경에서 항상 같은 string 을 돌려줘야 한다 — 판정은 lib/desktop/banner-target
-function getTarget(): BannerTarget {
-  return bannerTarget((window as Window & { electronAPI?: ElectronBridgeShape }).electronAPI, navigator.userAgent);
-}
 
 /**
  * 데스크탑앱 설치 유도 배너.
@@ -26,11 +20,7 @@ function getTarget(): BannerTarget {
 export function DesktopAppBanner({ collapsed, mobile }: { collapsed?: boolean; mobile?: boolean }) {
   // 서버 렌더에서는 숨김, 클라이언트에서 웹 환경(Electron 아님)일 때 OS를 판정한다.
   // useSyncExternalStore로 SSR hydration mismatch 없이 판정한다.
-  const target = useSyncExternalStore(
-    () => () => {},
-    getTarget,
-    () => '' as const,
-  );
+  const target = useBannerTarget();
 
   const update = target.startsWith('update-');
   const isWin = target === 'win' || target === 'update-win';
@@ -39,7 +29,7 @@ export function DesktopAppBanner({ collapsed, mobile }: { collapsed?: boolean; m
 
   const osLabel = isWin ? 'Windows' : 'Mac';
   const title = update ? `새 데스크탑앱이 있어요 (${osLabel})` : `데스크탑앱 설치 (${osLabel})`;
-  const sub = update ? '받아서 덮어 설치하면 새 메시지 알림 창이 생겨요' : '설치하면 출퇴근이 자동 기록돼요';
+  const sub = update ? '받아서 덮어 설치해 주세요' : '설치하면 출퇴근이 자동 기록돼요';
 
   return (
     <a

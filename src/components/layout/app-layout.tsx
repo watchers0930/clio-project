@@ -8,6 +8,7 @@ import { MobileBottomNav } from './mobile-bottom-nav';
 import { ToastRenderer } from '@/components/ui/toast';
 import { NotificationToaster } from '@/components/notifications/notification-toaster';
 import { IncomingAlertModal } from '@/components/notifications/incoming-alert-modal';
+import { DesktopUpdateModal } from '@/components/notifications/desktop-update-modal';
 import { useAuthStore } from '@/store/auth-store';
 import { ExpiryAlertProvider } from '@/components/expiry/ExpiryAlertProvider';
 import { EventAlertProvider } from '@/components/schedule/event-alert-provider';
@@ -89,6 +90,7 @@ function AppLayout({ children }: AppLayoutProps) {
       <ToastRenderer />
       <NotificationToaster />
       <IncomingAlertModal />
+      <DesktopUpdateModal />
       <OnboardingModal />
     </div>
     </EventAlertProvider>

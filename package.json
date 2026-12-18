@@ -1,6 +1,6 @@
 {
   "name": "clio-project",
-  "version": "7.130.3",
+  "version": "7.131.0",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -32,6 +32,14 @@
     "win": {
       "target": "nsis",
       "icon": "electron/icon.ico"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "watchers0930",
+      "repo": "clio-project"
+    },
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     }
   },
   "dependencies": {
@@ -51,6 +59,7 @@
     "date-fns": "^4.1.0",
     "docx": "^9.6.1",
     "docxtemplater": "^3.68.3",
+    "electron-updater": "6.8.11",
     "exceljs": "^4.4.0",
     "googleapis": "^173.0.0",
     "jsonwebtoken": "^9.0.3",
