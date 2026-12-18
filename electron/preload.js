@@ -100,6 +100,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
   },
 
+  // 설치된 데스크탑 앱 버전(v7.130.0~) — 없으면 그 이전 앱
+  getAppVersion: () => ipcRenderer.invoke('app:getVersion'),
+
   // Electron 여부 식별
   isElectron: true,
   platform: process.platform,

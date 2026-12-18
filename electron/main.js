@@ -295,6 +295,9 @@ if (!gotSingleInstanceLock) {
     return isAttendancePaused();
   });
 
+  // 설치된 데스크탑 앱 버전 — 화면 사이드바에 '앱 v…' 로 보인다(sender 출처 검증 후에만)
+  ipcMain.handle('app:getVersion', (event) => (isClioSender(event) ? app.getVersion() : null));
+
   // 시스템 알림을 눌렀을 때 트레이에 숨긴 창을 다시 띄운다(sender 출처 검증 후에만)
   ipcMain.handle('window:show', (event) => {
     if (!isClioSender(event)) return false;

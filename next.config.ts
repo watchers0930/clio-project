@@ -1,4 +1,8 @@
 import type { NextConfig } from "next";
+import { readFileSync } from "fs";
+
+// 화면에 보이는 웹 버전 — 빌드할 때 package.json 버전을 넣는다(사이드바 버전 표시)
+const APP_VERSION: string = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version;
 
 // chromium(puppeteer) 또는 pdfjs-dist를 (직접/간접) 동적 import로 사용하는 라우트 목록.
 // 동적 import는 Next 자동 트레이싱이 못 잡으므로 여기에 명시해야 런타임에 파일이 포함된다.
@@ -38,6 +42,7 @@ const HEAVY_ROUTES = [
 ];
 
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_APP_VERSION: APP_VERSION },
   serverExternalPackages: ['pdfjs-dist', '@sparticuz/chromium', 'puppeteer-core'],
   outputFileTracingIncludes: Object.fromEntries(HEAVY_ROUTES.map((r) => [r, HEAVY_DEPS])),
   turbopack: {

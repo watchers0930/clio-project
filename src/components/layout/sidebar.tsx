@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
 import { DesktopAppBanner } from '@/components/layout/desktop-app-banner';
+import { VersionLabel } from '@/components/layout/version-label';
 import {
   Search,
   FolderOpen,
@@ -227,6 +228,7 @@ function Sidebar({ collapsed = false, onToggle, mobile = false }: SidebarProps) 
             </button>
           )}
         </div>
+        {(!collapsed || mobile) && <VersionLabel />}
       </div>
     </aside>
   );
