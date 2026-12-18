@@ -115,7 +115,7 @@ export interface Database {
       };
       messages: {
         Row: DbMessage;
-        Insert: { id?: string; channel_id: string; sender_id?: string | null; content: string; attachment_name?: string | null; attachment_size?: string | null; document_id?: string | null; created_at?: string };
+        Insert: { id?: string; channel_id: string; sender_id?: string | null; content: string; attachment_name?: string | null; attachment_size?: string | null; document_id?: string | null; client_key?: string | null; created_at?: string };
         Update: { content?: string; attachment_name?: string | null; attachment_size?: string | null; document_id?: string | null };
         Relationships: [];
       };

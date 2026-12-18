@@ -30,11 +30,15 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
     const channelId = formData.get('channelId') as string | null;
+    // 화면이 만든 전송 키(선택, 089) — 화면이 임시 메시지와 저장된 메시지를 짝짓는다
+    const clientKeyRaw = formData.get('clientKey');
+    const clientKey = typeof clientKeyRaw === 'string' && clientKeyRaw ? clientKeyRaw : null;
 
     if (!file) return NextResponse.json({ success: false, error: '파일이 필요합니다.' }, { status: 400 });
     if (!channelId) return NextResponse.json({ success: false, error: '채널 ID가 필요합니다.' }, { status: 400 });
     // 채널 id 는 저장 경로에 들어가므로 UUID 만 허용 — 경로 조작 차단
     if (!uuid(channelId)) return NextResponse.json({ success: false, error: '채널 ID가 올바르지 않습니다.' }, { status: 400 });
+    if (clientKey !== null && !uuid(clientKey)) return NextResponse.json({ success: false, error: '잘못된 전송 키입니다.' }, { status: 400 });
     if (file.size > MAX_FILE_SIZE) {
       return NextResponse.json({ success: false, error: '파일 크기는 50MB 이하여야 합니다.' }, { status: 400 });
     }
@@ -80,6 +84,7 @@ export async function POST(request: NextRequest) {
       attachment_name: file.name,
       attachment_size: sizeStr,
       shared_file_id: fileData.id,
+      client_key: clientKey,
     }).select().single();
 
     if (msgError) {
@@ -128,6 +133,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       data: {
+        // 저장된 메시지(조회 API 와 같은 모양) — 화면이 임시 메시지를 바로 바꾸고 파일을 열 수 있게
+        message: {
+          id: msgData.id,
+          userId: authUserId,
+          userName: '',
+          content: msgData.content,
+          createdAt: msgData.created_at,
+          attachmentName: msgData.attachment_name ?? null,
+          attachmentSize: msgData.attachment_size ?? null,
+          sharedFile: { id: fileData.id, name: fileData.name, type: fileData.type ?? null, size: fileData.size },
+          clientKey: msgData.client_key ?? null,
+        },
         messageId: msgData.id,
         fileId: fileData.id,
         fileName: file.name,

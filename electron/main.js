@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, shell, powerMonitor, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 const { registerLocalFileIpc } = require('./local-files');
+const { registerMessagePopup } = require('./message-popup');
 const { AUTO_LAUNCH_LABEL, readAutoLaunch, writeAutoLaunch } = require('./auto-launch');
 
 const CLIO_URL = 'https://clioai.vercel.app';
@@ -314,4 +315,7 @@ if (!gotSingleInstanceLock) {
 
   // 로컬 폴더·파일 IPC(연결 폴더 안 지원 문서만) — local-files.js
   registerLocalFileIpc({ isClioSender, getMainWindow: () => mainWindow });
+
+  // 새 메시지 알림 창 IPC — message-popup.js
+  registerMessagePopup({ isClioSender, isClioUrl, getMainWindow: () => mainWindow, showMainWindow });
 }

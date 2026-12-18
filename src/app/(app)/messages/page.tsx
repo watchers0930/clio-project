@@ -7,7 +7,9 @@ import { useAuthStore } from '@/store/auth-store';
 import { useMessageFiles } from '@/hooks/use-message-files';
 import { useToast } from '@/components/ui/toast';
 import { useMessageInserts } from '@/hooks/use-message-inserts';
-import { MESSAGES_READ_EVENT, useUnreadMessages } from '@/hooks/use-unread-messages';
+import { useChannelMessages } from '@/hooks/use-channel-messages';
+import { useRealtimeLink } from '@/hooks/use-realtime-link';
+import { useUnreadMessages } from '@/hooks/use-unread-messages';
 import { OPEN_CHANNEL_EVENT } from '@/hooks/use-incoming-message-alerts';
 import { ConfirmDialog } from '@/components/ui';
 import { FileShareModal } from '@/components/messages/message-file-modals';
@@ -17,13 +19,12 @@ import {
   MobileSidebarButton,
   SupportToolBanner,
 } from '@/components/messages/messages-layout';
-import type { Channel, DeptTree, Msg, SharedDocumentInfo, SharedFileInfo } from '@/components/messages/types';
+import type { Channel, DeptTree } from '@/components/messages/types';
 
 export default function MessagesPage() {
   const router = useRouter();
   const [channels, setChannels] = useState<Channel[]>([]);
   const [activeChannel, setActiveChannel] = useState<string | null>(null);
-  const [messagesMap, setMessagesMap] = useState<Record<string, Msg[]>>({});
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [showSidebar, setShowSidebar] = useState(false);
@@ -46,7 +47,6 @@ export default function MessagesPage() {
   // 채널 삭제 확인
   const [confirmDelete, setConfirmDelete] = useState<{ open: boolean; channelId: string | null }>({ open: false, channelId: null });
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   // Realtime 콜백·목록 재조회가 최신 값을 보도록 ref 로도 들고 있음
   const activeChannelRef = useRef<string | null>(null);
   const channelsRef = useRef<Channel[]>([]);
@@ -57,13 +57,22 @@ export default function MessagesPage() {
   const userPickedRef = useRef(false);
   // 메시지가 몰려 올 때 같은 조회를 한 번으로 묶는다
   const fetchTimersRef = useRef<Record<string, ReturnType<typeof setTimeout> | undefined>>({});
-  const fetchSeqRef = useRef<Record<string, number>>({});
 
 
   const {
     channels: unreadByChannel, latestChannelId: latestUnreadChannel, loaded: unreadLoaded,
     refresh: refreshUnread, scheduleRefresh: scheduleUnreadRefresh,
   } = useUnreadMessages({ enabled: Boolean(currentUser), userId: currentUser?.id, background: false });
+
+  // 전송 확인 뒤 새로고침 — 실시간 재조회와 같은 묶음 키(msgs:방)로 한 번만 받는다.
+  // 묶음 함수·조회 함수는 아래에서 만들어지므로 ref 로 잇는다(이벤트 때 호출되므로 그때는 채워져 있음)
+  const refreshRef = useRef<(channelId: string) => void>(() => undefined);
+  const requestRefresh = useCallback((channelId: string) => refreshRef.current(channelId), []);
+
+  const {
+    timelines, update: updateTimeline, loadingOlder,
+    fetchMessages, invalidateAll, loadOlder, sendMessage: sendToChannel, retryMessage, discardMessage,
+  } = useChannelMessages({ currentUser, scheduleUnreadRefresh, requestRefresh, toast });
 
   // 채널 + 부서/사용자 트리 로드
   const loadData = useCallback(async () => {
@@ -115,25 +124,20 @@ export default function MessagesPage() {
 
   // 페이지 전환/탭 활성화 시 트리 갱신 (설정에서 부서 변경 후 돌아올 때)
   useEffect(() => {
-    const onVisible = () => { if (document.visibilityState === 'visible' && currentUser) loadData(); };
-    const onFocus = () => { if (currentUser) loadData(); };
+    // 보고 있는 방도 다시 받는다 — 절전·연결 끊김 동안 실시간 알림 없이 쌓인 메시지(빈 구간은 mergeLatestPage 가 처리)
+    const refreshActive = () => { if (activeChannelRef.current) void fetchMessages(activeChannelRef.current); };
+    const onVisible = () => { if (document.visibilityState === 'visible' && currentUser) { loadData(); refreshActive(); } };
+    const onFocus = () => { if (currentUser) { loadData(); refreshActive(); } };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onFocus);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onFocus);
     };
-  }, [currentUser, loadData]);
+  }, [currentUser, loadData, fetchMessages]);
 
-  const messages = activeChannel ? (messagesMap[activeChannel] ?? []) : [];
-  const msgCountRef = useRef(0);
-  useEffect(() => {
-    // 메시지 수가 실제로 증가했을 때만 스크롤
-    if (messages.length > msgCountRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-    msgCountRef.current = messages.length;
-  }, [messages.length]);
+  const activeTimeline = activeChannel ? timelines[activeChannel] : undefined;
+  const messages = useMemo(() => activeTimeline?.messages ?? [], [activeTimeline]);
 
   const toggleDept = (id: string) => {
     setExpandedDepts((prev) => {
@@ -167,40 +171,6 @@ export default function MessagesPage() {
       dmCreatingRef.current = false;
     }
   };
-
-  const fetchMessages = useCallback(async (channelId: string) => {
-    // 같은 채널 조회가 겹치면 마지막으로 보낸 요청의 응답만 반영(늦게 온 옛 응답이 새 메시지를 지우지 않게)
-    const seq = (fetchSeqRef.current[channelId] ?? 0) + 1;
-    fetchSeqRef.current[channelId] = seq;
-    try {
-      const res = await fetch(`/api/messages/channels/${channelId}`, { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        if (fetchSeqRef.current[channelId] !== seq) return;
-        const apiMsgs = (json.data ?? []).map((m: { id: string; userId: string; userName: string; content: string; createdAt: string; sharedFile?: SharedFileInfo | null; document?: SharedDocumentInfo | null; attachmentName?: string | null; attachmentSize?: string | null }) => ({
-          id: m.id, sender: m.userName, avatar: m.userName?.charAt(0) ?? '?', content: m.content,
-          time: new Date(m.createdAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }),
-          isOwn: m.userId === currentUser?.id,
-          sharedFile: m.sharedFile ?? null,
-          document: m.document ?? null,
-          attachment: m.attachmentName ? { name: m.attachmentName, size: m.attachmentSize ?? '' } : undefined,
-        }));
-        setMessagesMap(prev => {
-          const old = prev[channelId] ?? [];
-          // 폴링 레이스 컨디션 방지: 구버전 데이터(메시지 수 감소)로 덮어쓰지 않음
-          if (apiMsgs.length < old.length) return prev;
-          // 같은 수 + 같은 마지막 메시지면 변경 없음
-          if (apiMsgs.length === old.length) {
-            if (old.length === 0 || old[old.length - 1]?.id === apiMsgs[apiMsgs.length - 1]?.id) return prev;
-          }
-          return { ...prev, [channelId]: apiMsgs };
-        });
-        // 조회 API 가 last_read_at 을 갱신했으므로 메뉴 뱃지·이 화면 목록에 다시 세라고 알림
-        window.dispatchEvent(new Event(MESSAGES_READ_EVENT));
-        scheduleUnreadRefresh();
-      }
-    } catch (e) { console.warn("[ui]", e); }
-  }, [currentUser?.id, scheduleUnreadRefresh]);
 
   const openChannel = async (channelId: string) => {
     activeChannelRef.current = channelId; // 렌더 전 도착하는 실시간 이벤트·자동 열기도 바로 알도록
@@ -243,7 +213,13 @@ export default function MessagesPage() {
       run();
     }, 300);
   };
+  useEffect(() => {
+    refreshRef.current = (channelId) => coalesced(`msgs:${channelId}`, () => { void fetchMessages(channelId); });
+  });
   useEffect(() => () => { Object.values(fetchTimersRef.current).forEach(clearTimeout); }, []);
+
+  // 실시간 연결 상태 — 끊김·복구 중이면 안내, 가입되면 보고 있는 방을 바로 다시 받는다(불변식 ④)
+  const realtimeLink = useRealtimeLink({ activeChannelRef, fetchMessages, invalidateAll });
 
   // 내가 속한 모든 채널의 새 메시지(RLS 가 범위 제한) — 보고 있는 채널은 다시 읽고, 다른 채널은 안 읽은 수를 다시 센다
   useMessageInserts(Boolean(currentUser), (row) => {
@@ -261,30 +237,21 @@ export default function MessagesPage() {
     }
     setChannels((prev) => prev.map((c) => (c.id === channelId && row.content ? { ...c, lastMessage: row.content } : c)));
     scheduleUnreadRefresh();
-  });
+  }, realtimeLink.onStatus);
 
-  const sendMessage = async () => {
-    if (!input.trim() || !activeChannel) return;
+  const sendMessage = () => {
     const content = input.trim();
+    if (!content || !activeChannel) return;
     setInput('');
-    const timeStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-    const tempMsg: Msg = {
-      id: `m_${Date.now()}`, sender: currentUser?.name ?? '나', avatar: (currentUser?.name ?? '나').charAt(0),
-      content, time: timeStr, isOwn: true,
-    };
-    setMessagesMap(prev => ({ ...prev, [activeChannel]: [...(prev[activeChannel] ?? []), tempMsg] }));
     setChannels(prev => prev.map(c => (c.id === activeChannel ? { ...c, lastMessage: content } : c)));
-    try {
-      const res = await csrfFetch('/api/messages/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ channelId: activeChannel, content }) });
-      if (!res.ok) toast.error('메시지 전송에 실패했습니다.');
-    } catch { toast.error('메시지 전송 중 오류가 발생했습니다.'); }
+    sendToChannel(activeChannel, content);
   };
 
   const {
     showFileModal, setShowFileModal, myFiles, filesLoading, selectedFileId, setSelectedFileId,
     expiresInDays, setExpiresInDays, sharing, uploading, fileInputRef,
     openFileModal, shareFile, downloadFile, handleAttachFile,
-  } = useMessageFiles({ activeChannel, currentUser, fetchMessages, setMessagesMap, toast });
+  } = useMessageFiles({ activeChannel, currentUser, fetchMessages, update: updateTimeline, toast });
 
   // 안 읽은 수는 서버 값(보고 있는 채널은 0)
   const channelsView = useMemo(
@@ -302,6 +269,7 @@ export default function MessagesPage() {
     return byUser;
   }, [channelsView]);
   const conversationLabel = activeChannelData?.name ?? '현재 대화';
+  const loadOlderActive = useCallback(() => { if (activeChannel) void loadOlder(activeChannel); }, [activeChannel, loadOlder]);
 
   if (loading) {
     return <div className="flex h-[calc(100dvh-190px-env(safe-area-inset-bottom))] gap-3 animate-pulse lg:h-[calc(100vh-120px)] lg:gap-4"><div className="hidden w-80 rounded-2xl border border-border bg-white lg:block" /><div className="flex-1 rounded-2xl border border-border bg-white" /></div>;
@@ -348,7 +316,11 @@ export default function MessagesPage() {
         messages={messages}
         uploading={uploading}
         input={input}
-        messagesEndRef={messagesEndRef}
+        hasMore={activeTimeline?.hasMore ?? false}
+        staleReason={realtimeLink.lost ? 'realtime' : activeTimeline?.stale ? 'fetch' : null}
+        olderFailed={activeTimeline?.olderFailed ?? false}
+        onRetryOlder={() => { if (activeChannel) void loadOlder(activeChannel, true); }}
+        loadingOlder={loadingOlder === activeChannel}
         onOpenDocumentContext={() => {
           const params = new URLSearchParams({
             create: 'true',
@@ -365,8 +337,12 @@ export default function MessagesPage() {
         onOpenAttach={() => fileInputRef.current?.click()}
         onOpenShareModal={openFileModal}
         onInputChange={setInput}
-        onSendMessage={() => { void sendMessage(); }}
+        onSendMessage={sendMessage}
         onDownloadSharedFile={(fileId) => { void downloadFile(fileId); }}
+        onLoadOlder={loadOlderActive}
+        onRefresh={() => { if (activeChannel) void fetchMessages(activeChannel); }}
+        onRetryMessage={(localId) => { if (activeChannel) retryMessage(activeChannel, localId); }}
+        onDiscardMessage={(localId) => { if (activeChannel) discardMessage(activeChannel, localId); }}
       />
 
       <MobileSidebarButton visible={!showSidebar} onOpen={() => setShowSidebar(true)} />

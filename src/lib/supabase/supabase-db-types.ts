@@ -158,6 +158,8 @@ export type DbMessage = Record<string, unknown> & {
   attachment_name: string | null;
   attachment_size: string | null;
   document_id: string | null;
+  /** 화면이 만든 전송 키(089) — 보낸 사람 범위로 유일 */
+  client_key?: string | null;
   created_at: string;
 };
 

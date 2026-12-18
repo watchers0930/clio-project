@@ -5,7 +5,6 @@ import {
   Building2,
   ChevronDown,
   ChevronRight,
-  FileText,
   FolderOpen,
   MessageCircle,
   Paperclip,
@@ -16,6 +15,9 @@ import {
   X,
 } from 'lucide-react';
 import { Spinner } from '@/components/ui';
+import { useDelayedValue } from '@/hooks/use-delayed-value';
+import { MessageComposer } from './message-composer';
+import { MessageList } from './message-list';
 import type { Channel, DeptTree, Msg } from './types';
 
 export function SupportToolBanner() {
@@ -185,7 +187,11 @@ export function MessagesMain({
   messages,
   uploading,
   input,
-  messagesEndRef,
+  hasMore,
+  loadingOlder,
+  staleReason,
+  olderFailed,
+  onRetryOlder,
   onOpenDocumentContext,
   onSearchDocuments,
   onOpenFileHub,
@@ -195,13 +201,23 @@ export function MessagesMain({
   onInputChange,
   onSendMessage,
   onDownloadSharedFile,
+  onLoadOlder,
+  onRetryMessage,
+  onDiscardMessage,
+  onRefresh,
 }: {
   activeChannel: string | null;
   activeChannelData?: Channel;
   messages: Msg[];
   uploading: boolean;
   input: string;
-  messagesEndRef: React.RefObject<HTMLDivElement | null>;
+  hasMore: boolean;
+  loadingOlder: boolean;
+  /** 화면이 최신이 아닐 수 있는 이유 — fetch: 이 방 최신 확인 전(조회 실패·재연결 직후), realtime: 실시간 연결 끊김 */
+  staleReason: 'fetch' | 'realtime' | null;
+  /** 이전 메시지 조회가 실패함 — 목록 맨 위에 '다시 시도' */
+  olderFailed: boolean;
+  onRetryOlder: () => void;
   onOpenDocumentContext: () => void;
   onSearchDocuments: () => void;
   onOpenFileHub: () => void;
@@ -211,7 +227,13 @@ export function MessagesMain({
   onInputChange: (value: string) => void;
   onSendMessage: () => void;
   onDownloadSharedFile: (fileId: string) => void;
+  onLoadOlder: () => void;
+  onRetryMessage: (localId: string) => void;
+  onDiscardMessage: (localId: string) => void;
+  onRefresh: () => void;
 }) {
+  // 1초 넘게 이어질 때만 안내 — 가입 직후 다시 받는 0.x초 동안 깜빡이지 않게
+  const notice = useDelayedValue(staleReason, 1000);
   return (
     <main className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-white shadow-sm">
       {!activeChannel ? (
@@ -254,73 +276,28 @@ export function MessagesMain({
             </div>
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
-            {messages.length === 0 && <p className="text-center text-sm text-foreground-secondary py-10">아직 메시지가 없습니다. 첫 메시지를 보내보세요!</p>}
-            {messages.map((message) => (
-              <div key={message.id} className={`flex gap-3 ${message.isOwn ? 'flex-row-reverse' : ''}`}>
-                {!message.isOwn && <div className="w-8 h-8 rounded-full bg-foreground flex items-center justify-center shrink-0"><span className="text-xs font-medium text-white">{message.avatar}</span></div>}
-                <div className={`max-w-[85%] sm:max-w-[72%] ${message.isOwn ? 'items-end' : ''}`}>
-                  {!message.isOwn && <p className="text-xs text-foreground-secondary mb-1">{message.sender}</p>}
-                  <div className={`px-4 py-3 rounded-2xl text-sm leading-relaxed ${message.isOwn ? 'bg-foreground text-white rounded-tr-md' : 'bg-surface-secondary text-foreground rounded-tl-md'}`}>
-                    {message.sharedFile ? (
-                      <>
-                        <p className="mb-2">{message.content.replace(/📎\s*/, '')}</p>
-                        <button onClick={() => onDownloadSharedFile(message.sharedFile!.id)} className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 transition-colors ${message.isOwn ? 'bg-white/10 hover:bg-white/20' : 'bg-white border border-border hover:border-primary hover:bg-blue-50/50'}`}>
-                          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${message.isOwn ? 'bg-white/20' : 'bg-primary/10'}`}>
-                            <FileText size={18} className={message.isOwn ? 'text-white' : 'text-primary'} />
-                          </div>
-                          <div className="min-w-0 flex-1 text-left">
-                            <p className="text-xs font-semibold truncate">{message.sharedFile.name}</p>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <Paperclip size={10} className={message.isOwn ? 'text-white/60' : 'text-foreground-secondary'} />
-                              <span className={`text-[10px] ${message.isOwn ? 'text-white/60' : 'text-foreground-secondary'}`}>다운로드 · {message.attachment?.size ?? ''}</span>
-                            </div>
-                          </div>
-                          <ChevronRight size={14} className={`shrink-0 ${message.isOwn ? 'text-white/40' : 'text-foreground-quaternary'}`} />
-                        </button>
-                      </>
-                    ) : message.document ? (
-                      <>
-                        <p className="mb-2">{message.content}</p>
-                        <Link
-                          href={`/documents/${message.document.id}`}
-                          className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 transition-colors ${message.isOwn ? 'bg-white/10 hover:bg-white/20' : 'bg-white border border-border hover:border-purple-600 hover:bg-purple-50'}`}
-                        >
-                          <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${message.isOwn ? 'bg-white/20' : 'bg-purple-600/10'}`}>
-                            <FileText size={18} className={message.isOwn ? 'text-white' : 'text-purple-600'} />
-                          </div>
-                          <div className="min-w-0 flex-1 text-left">
-                            <p className="text-xs font-semibold truncate">{message.document.title}</p>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <span className={`text-[10px] ${message.isOwn ? 'text-white/60' : 'text-foreground-secondary'}`}>
-                                문서 열기 · {message.document.status}
-                              </span>
-                            </div>
-                          </div>
-                          <ChevronRight size={14} className={`shrink-0 ${message.isOwn ? 'text-white/40' : 'text-foreground-quaternary'}`} />
-                        </Link>
-                      </>
-                    ) : (
-                      <>
-                        {message.content}
-                        {message.attachment && !message.sharedFile && (
-                          <div className={`mt-2 flex items-center gap-2 px-3.5 py-2.5 rounded-lg ${message.isOwn ? 'bg-foreground-secondary/30' : 'bg-white border border-border'}`}>
-                            <Paperclip size={14} className="shrink-0" />
-                            <div className="min-w-0">
-                              <p className="text-xs font-medium truncate">{message.attachment.name}</p>
-                              <p className={`text-xs ${message.isOwn ? 'text-white/70' : 'text-foreground-secondary'}`}>{message.attachment.size}</p>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                  <p className={`text-xs text-foreground-secondary mt-1 ${message.isOwn ? 'text-right' : ''}`}>{message.time}</p>
-                </div>
-              </div>
-            ))}
-            <div ref={messagesEndRef} />
-          </div>
+          {notice && (
+            <div className="flex items-center justify-between gap-3 border-b border-warning/30 bg-warning/10 px-4 py-2.5 sm:px-5" role="status">
+              <p className="text-[12px] text-foreground">
+                {notice === 'realtime'
+                  ? '실시간 연결이 끊겼습니다. 새 메시지가 바로 보이지 않을 수 있습니다(다시 연결되면 자동으로 받아 옵니다).'
+                  : '최신 메시지인지 확인하지 못했습니다. 아래 대화가 최신이 아닐 수 있습니다.'}
+              </p>
+              <button onClick={onRefresh} className="shrink-0 rounded-lg border border-border bg-white px-3 py-1.5 text-[12px] font-medium text-foreground hover:bg-surface-secondary transition-colors">다시 시도</button>
+            </div>
+          )}
+          <MessageList
+            channelId={activeChannel}
+            messages={messages}
+            hasMore={hasMore}
+            loadingOlder={loadingOlder}
+            olderFailed={olderFailed}
+            onLoadOlder={onLoadOlder}
+            onRetryOlder={onRetryOlder}
+            onRetry={onRetryMessage}
+            onDiscard={onDiscardMessage}
+            onDownloadSharedFile={onDownloadSharedFile}
+          />
 
           <div className="border-t border-border px-4 py-4">
             <div className="flex items-end gap-2.5">
@@ -328,7 +305,7 @@ export function MessagesMain({
                 {uploading ? <Spinner size="sm" /> : <Paperclip size={20} />}
               </button>
               <button onClick={onOpenShareModal} className="p-2.5 rounded-xl hover:bg-surface-secondary text-foreground-secondary transition-colors shrink-0" title="파일함에서 공유"><FolderOpen size={20} /></button>
-              <input value={input} onChange={(e) => onInputChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); onSendMessage(); } }} placeholder="메시지를 입력하세요..." className="min-w-0 flex-1 rounded-xl border border-border bg-surface-secondary px-4 py-3 text-sm placeholder:text-foreground-secondary focus:outline-none focus:ring-2 focus:ring-primary" />
+              <MessageComposer value={input} onChange={onInputChange} onSend={onSendMessage} />
               <button onClick={onSendMessage} disabled={!input.trim() || uploading} className="p-3 rounded-xl bg-foreground text-white hover:bg-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0"><Send size={20} /></button>
             </div>
           </div>

@@ -13,15 +13,26 @@ export interface MessageInsertRow {
   created_at: string;
 }
 
+/** 실시간 구독 상태 — ok: 가입됨, lost: 끊김·오류·시간 초과(그동안 새 메시지 알림이 오지 않는다) */
+export type MessageInsertsStatus = 'ok' | 'lost';
+// 끊긴 뒤 다시 가입됐는지 확인하는 간격 — 다시 가입될 때 콜백이 또 오는지는 라이브러리 내부(phoenix) 동작이라 채널 상태도 본다
+const REJOIN_CHECK_MS = 5000;
+
 /**
  * 새 메시지 INSERT 를 Realtime 으로 받는다.
  * 채널 필터 없이 구독해도 RLS(messages_select)가 내가 속한 채널 메시지만 보내 준다.
  * 같은 화면에 여러 곳(메뉴 뱃지·메시지 화면)이 구독하므로 topic 은 인스턴스마다 다르게 둔다.
  */
-export function useMessageInserts(enabled: boolean, onInsert: (row: MessageInsertRow) => void) {
+export function useMessageInserts(
+  enabled: boolean,
+  onInsert: (row: MessageInsertRow) => void,
+  onStatus?: (status: MessageInsertsStatus) => void,
+) {
   const instanceId = useId();
   const onInsertRef = useRef(onInsert);
   useEffect(() => { onInsertRef.current = onInsert; }, [onInsert]);
+  const onStatusRef = useRef(onStatus);
+  useEffect(() => { onStatusRef.current = onStatus; }, [onStatus]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -30,6 +41,26 @@ export function useMessageInserts(enabled: boolean, onInsert: (row: MessageInser
     let cancelled = false;
     let channel: RealtimeChannel | null = null;
     let authListener: { unsubscribe: () => void } | null = null;
+    let lost = false;
+    let rejoinTimer: ReturnType<typeof setInterval> | null = null;
+
+    const report = (next: MessageInsertsStatus) => {
+      if (cancelled) return;
+      if (next === 'lost') {
+        if (!lost) {
+          lost = true;
+          onStatusRef.current?.('lost');
+        }
+        // 다시 가입되면 알린다(콜백이 오지 않는 경우 대비해 채널 상태로도 확인)
+        if (!rejoinTimer) {
+          rejoinTimer = setInterval(() => { if (channel?.state === 'joined') report('ok'); }, REJOIN_CHECK_MS);
+        }
+        return;
+      }
+      if (rejoinTimer) { clearInterval(rejoinTimer); rejoinTimer = null; }
+      if (lost) lost = false;
+      onStatusRef.current?.('ok');
+    };
 
     const subscribe = () => {
       if (cancelled || channel) return;
@@ -40,7 +71,10 @@ export function useMessageInserts(enabled: boolean, onInsert: (row: MessageInser
           { event: 'INSERT', schema: 'public', table: 'messages' },
           (payload) => onInsertRef.current(payload.new as MessageInsertRow),
         )
-        .subscribe();
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') report('ok');
+          else report('lost'); // CHANNEL_ERROR · TIMED_OUT · CLOSED
+        });
     };
 
     (async () => {
@@ -60,6 +94,7 @@ export function useMessageInserts(enabled: boolean, onInsert: (row: MessageInser
 
     return () => {
       cancelled = true;
+      if (rejoinTimer) clearInterval(rejoinTimer);
       authListener?.unsubscribe();
       if (channel) supabase.removeChannel(channel);
     };

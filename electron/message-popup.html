@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'" />
+  <title>CLIO 새 메시지</title>
+  <link rel="stylesheet" href="message-popup.css" />
+</head>
+<body>
+  <div class="card" id="card" role="alert">
+    <div class="head">
+      <img class="logo" src="icon.png" alt="" />
+      <span class="app">CLIO 메시지</span>
+      <span class="count" id="count" hidden></span>
+      <span class="time" id="time"></span>
+      <button class="x" id="close-x" type="button" aria-label="닫기">
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+      </button>
+    </div>
+    <button class="body" id="body" type="button">
+      <span class="avatar" id="avatar" aria-hidden="true"></span>
+      <span class="text">
+        <span class="title"><strong id="sender"></strong>님으로부터 메시지가 도착했습니다</span>
+        <span class="bubble" id="preview"></span>
+        <span class="others" id="others" hidden></span>
+      </span>
+    </button>
+    <div class="actions">
+      <button class="btn ghost" id="close" type="button">닫기</button>
+      <button class="btn primary" id="open" type="button">열기</button>
+    </div>
+  </div>
+  <script src="message-popup-renderer.js"></script>
+</body>
+</html>

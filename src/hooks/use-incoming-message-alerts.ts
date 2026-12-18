@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useMessageInserts, type MessageInsertRow } from '@/hooks/use-message-inserts';
 import { useIncomingAlertStore } from '@/store/incoming-alert-store';
 import { isClioInFront, showSystemNotification } from '@/lib/notifications/system-notification';
+import { firstLine, hasMessagePopup, showMessagePopup, subscribeMessagePopupOpen } from '@/lib/notifications/message-popup';
 
 interface ChannelListItem {
   id: string;
@@ -43,6 +44,9 @@ export function useIncomingMessageAlerts(enabled: boolean, userId: string | unde
   const pendingRef = useRef<MessageInsertRow[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastNameFetchRef = useRef(0);
+  // 보낸 사람 이름(데스크탑 알림 창 '○○님으로부터') — 그룹 대화는 방 이름과 다르므로 사람 목록에서 찾는다
+  const userNamesRef = useRef<Map<string, string>>(new Map());
+  const lastUserFetchRef = useRef(0);
   const seenRef = useRef<Set<string>>(new Set());
   // 계정이 바뀔 때마다 올린다 — 바뀌기 전에 시작한 이름 조회가 끝나도 알림을 만들지 않게
   const generationRef = useRef(0);
@@ -56,7 +60,40 @@ export function useIncomingMessageAlerts(enabled: boolean, userId: string | unde
     namesRef.current = new Map();
     seenRef.current = new Set();
     lastNameFetchRef.current = 0;
+    userNamesRef.current = new Map();
+    lastUserFetchRef.current = 0;
   }, [userId]);
+
+  // 대화방 열기 — 시스템 알림 클릭·데스크탑 알림 창 [열기] 공용
+  const openChannel = (channelId: string) => {
+    useIncomingAlertStore.getState().removeMessage(channelId);
+    if (onMessagesPageRef.current) window.dispatchEvent(new CustomEvent(OPEN_CHANNEL_EVENT, { detail: channelId }));
+    else router.push(messagesHref(channelId));
+  };
+  const openChannelRef = useRef(openChannel);
+  useEffect(() => { openChannelRef.current = openChannel; });
+  useEffect(() => {
+    if (!enabled || !userId) return;
+    return subscribeMessagePopupOpen((channelId) => openChannelRef.current(channelId));
+  }, [enabled, userId]);
+
+  /** 모르는 보낸 사람이 있으면 사람 목록을 한 번 받는다(최소 간격 유지 — 메시지마다 받지 않음) */
+  const loadSenderNames = async (rows: MessageInsertRow[]) => {
+    const unknown = rows.some((r) => r.sender_id && !userNamesRef.current.has(r.sender_id));
+    if (!unknown || Date.now() - lastUserFetchRef.current < NAME_REFETCH_MIN_MS) return;
+    lastUserFetchRef.current = Date.now();
+    try {
+      const res = await fetch('/api/users', { cache: 'no-store' });
+      const json = await res.json();
+      if (res.ok && json?.success) {
+        for (const u of (json.data ?? []) as { id: string; name: string | null }[]) {
+          if (u.name) userNamesRef.current.set(u.id, u.name);
+        }
+      }
+    } catch {
+      // 이름을 못 받으면 대화방 이름으로 대신한다
+    }
+  };
 
   // 메시지 화면에 들어가면 쌓인 메시지 알림은 본 것으로 친다
   useEffect(() => {
@@ -93,18 +130,31 @@ export function useIncomingMessageAlerts(enabled: boolean, userId: string | unde
     if (isClioInFront()) return;
     // 같은 대화방은 마지막 메시지 하나로 알림(tag 로 앞 알림을 바꿔 끼움)
     const latestByChannel = new Map<string, MessageInsertRow>();
-    for (const r of rows) if (r.channel_id) latestByChannel.set(r.channel_id, r);
+    const countByChannel = new Map<string, number>();
+    for (const r of rows) {
+      if (!r.channel_id) continue;
+      latestByChannel.set(r.channel_id, r);
+      countByChannel.set(r.channel_id, (countByChannel.get(r.channel_id) ?? 0) + 1);
+    }
+
+    // 새 데스크탑 앱: 우측 하단 알림 창(닫을 때까지 유지)이 시스템 알림을 대신한다 — 두 번 뜨지 않게
+    if (hasMessagePopup()) {
+      await loadSenderNames(Array.from(latestByChannel.values()));
+      if (generation !== generationRef.current || isClioInFront()) return;
+      latestByChannel.forEach((r, channelId) => {
+        const senderName = (r.sender_id && userNamesRef.current.get(r.sender_id)) || namesRef.current.get(channelId) || '알 수 없는 사용자';
+        showMessagePopup({ channelId, senderName, preview: firstLine(r.content) || '새 메시지가 도착했습니다.', count: countByChannel.get(channelId) ?? 1 });
+      });
+      return;
+    }
+
     latestByChannel.forEach((r, channelId) => {
       const name = namesRef.current.get(channelId) ?? null;
       showSystemNotification({
         title: name ? `${name} 님의 메시지` : 'CLIO 새 메시지',
         body: r.content?.trim() || '새 메시지가 도착했습니다.',
         group: `clio-message-${channelId}`,
-        onClick: () => {
-          useIncomingAlertStore.getState().removeMessage(channelId);
-          if (onMessagesPageRef.current) window.dispatchEvent(new CustomEvent(OPEN_CHANNEL_EVENT, { detail: channelId }));
-          else router.push(messagesHref(channelId));
-        },
+        onClick: () => openChannelRef.current(channelId),
       });
     });
   };

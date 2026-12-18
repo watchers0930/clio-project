@@ -6,6 +6,8 @@ const heartbeatListeners = new Map();
 const quitListeners = new Map();
 // 근태 멈춤 상태(트레이 숨김·잠금·절전) 구독 콜백 매핑
 const pausedListeners = new Map();
+// 알림 창 [열기] → 열 대화방 구독 콜백 매핑
+const popupOpenListeners = new Map();
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // 파일을 네이티브 앱(한글, Word 등)으로 열기
@@ -78,6 +80,25 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // 트레이에 숨긴 창을 다시 띄우기(시스템 알림 클릭 시)
   showWindow: () => ipcRenderer.invoke('window:show'),
+
+  // 새 메시지 알림 창(우측 하단) — 띄우기·지우기, [열기]를 누르면 열 대화방 id 를 받는다
+  messagePopup: {
+    show: (item) => ipcRenderer.invoke('message-popup:show', item),
+    clear: () => ipcRenderer.invoke('message-popup:clear'),
+    onOpenChannel: (cb) => {
+      if (typeof cb !== 'function') return;
+      const listener = (_e, channelId) => { if (typeof channelId === 'string') cb(channelId); };
+      popupOpenListeners.set(cb, listener);
+      ipcRenderer.on('message-popup:open-channel', listener);
+    },
+    offOpenChannel: (cb) => {
+      const listener = popupOpenListeners.get(cb);
+      if (listener) {
+        ipcRenderer.removeListener('message-popup:open-channel', listener);
+        popupOpenListeners.delete(cb);
+      }
+    },
+  },
 
   // Electron 여부 식별
   isElectron: true,

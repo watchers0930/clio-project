@@ -9,6 +9,7 @@ import { useAuthStore } from '@/store/auth-store';
 import { useIncomingAlertStore } from '@/store/incoming-alert-store';
 import { useIncomingMessageAlerts, messagesHref } from '@/hooks/use-incoming-message-alerts';
 import { closeAllSystemNotifications, requestNotificationPermissionOnGesture } from '@/lib/notifications/system-notification';
+import { clearMessagePopup } from '@/lib/notifications/message-popup';
 
 function CountBadge({ count }: { count: number }) {
   return (
@@ -51,9 +52,14 @@ export function IncomingAlertModal() {
 
   useEffect(() => (user?.id ? requestNotificationPermissionOnGesture() : undefined), [user?.id]);
   // 로그아웃·계정 전환 시 앞 사용자 알림을 남기지 않는다
-  useEffect(() => () => {
-    useIncomingAlertStore.getState().clearAll();
-    closeAllSystemNotifications();
+  useEffect(() => {
+    const signedInId = user?.id;
+    return () => {
+      useIncomingAlertStore.getState().clearAll();
+      closeAllSystemNotifications();
+      // 데스크탑 알림 창은 [닫기]를 누를 때까지 유지 — 로그인했던 사람이 바뀔 때만 닫는다(처음 사용자 정보를 받는 순간엔 닫지 않음)
+      if (signedInId) clearMessagePopup();
+    };
   }, [user?.id]);
 
   const messages = useIncomingAlertStore((s) => s.messages);
