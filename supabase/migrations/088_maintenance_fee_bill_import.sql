@@ -33,12 +33,12 @@ begin
   if (select count(*) from public.maintenance_fee_items) + jsonb_array_length(p_payload->'new_items') > 200 then
     raise exception 'item limit' using errcode = 'MF003';
   end if;
-  for x in select value from jsonb_array_elements(p_payload->'new_items' || p_payload->'renames') loop
+  for x in select value from jsonb_array_elements((p_payload->'new_items') || (p_payload->'renames')) loop
     candidate_name := x->>'name'; candidate_id := (x->>'id')::uuid;
     if exists (select 1 from public.maintenance_fee_items i where i.id is distinct from candidate_id and regexp_replace(btrim(i.name), '\s', '', 'g') = regexp_replace(btrim(candidate_name), '\s', '', 'g')) then
       raise exception 'duplicate name' using errcode = 'MF004';
     end if;
-    for y in select value from jsonb_array_elements(p_payload->'new_items' || p_payload->'renames') loop
+    for y in select value from jsonb_array_elements((p_payload->'new_items') || (p_payload->'renames')) loop
       if x is distinct from y and regexp_replace(btrim(y->>'name'), '\s', '', 'g') = regexp_replace(btrim(candidate_name), '\s', '', 'g') then
         raise exception 'duplicate name' using errcode = 'MF004';
       end if;
