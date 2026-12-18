@@ -3,7 +3,8 @@ const { app, dialog } = require('electron');
 /**
  * 윈도우 자동 업데이트(electron-updater, GitHub 최신 릴리스의 latest.yml).
  * - 앱을 켤 때·클리오 페이지를 다시 불러올 때(로그인 등, 30분에 한 번까지)·6시간마다 확인 → 새 버전이 있으면 뒤에서 받는다
- * - 다 받으면 '지금 다시 시작 / 나중에' — 나중에는 앱을 종료할 때 조용히 설치(autoInstallOnAppQuit)
+ * - 다 받으면 '지금 다시 시작 / 나중에' — 지금은 설치 진행 창을 보이며 설치 후 다시 실행, 나중에는 앱을 종료할 때 조용히 설치(autoInstallOnAppQuit)
+ *   (조용히 설치하면 1~2분 동안 아무 화면이 없어 고장으로 오해 — 대장 LG그램 실측 약 2분)
  * - 맥은 애플 서명이 없어 자동 업데이트가 동작하지 않으므로 쓰지 않는다(웹의 '새 버전 받기' 안내로 대신)
  * - 사전 공개(prerelease)는 받지 않는다 — 대장이 실기기 확인 뒤 최신으로 공개한 버전만 퍼진다
  */
@@ -45,11 +46,12 @@ function setupAutoUpdate({ getMainWindow }) {
       cancelId: 1,
       title: 'CLIO 업데이트',
       message: `새 버전(v${info.version})이 준비됐어요.`,
-      detail: '지금 다시 시작하면 바로 적용돼요. [나중에]를 누르면 클리오를 종료할 때 설치돼요.',
+      detail: '[지금 다시 시작]을 누르면 설치 창이 1~2분 보였다가 클리오가 다시 켜져요. [나중에]를 누르면 클리오를 종료할 때 설치돼요.',
     };
     const { response } = win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
-    // 조용히 설치하고 다시 실행 — 종료 처리(before-quit)가 트레이 숨김 대신 실제 종료로 바꾼다
-    if (response === 0) setImmediate(() => autoUpdater.quitAndInstall(true, true));
+    // 설치 진행 창을 보이며 설치하고 다시 실행(isSilent=false 면 autoRunAppAfterInstall 기본 true 로 --force-run).
+    // 종료 처리(before-quit)가 트레이 숨김 대신 실제 종료로 바꾼다
+    if (response === 0) setImmediate(() => autoUpdater.quitAndInstall(false, true));
   });
 
   check();
