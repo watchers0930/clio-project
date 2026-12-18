@@ -50,6 +50,7 @@ function setupAutoUpdate({ getMainWindow }) {
     };
     const { response } = win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
     // 설치 진행 창을 보이며 설치하고 다시 실행(isSilent=false 면 autoRunAppAfterInstall 기본 true 로 --force-run).
+    // 진행 창이 다른 창 뒤에 숨지 않게 설치 프로그램이 창을 최상위로 올린다(installer/installer.nsh).
     // 종료 처리(before-quit)가 트레이 숨김 대신 실제 종료로 바꾼다
     if (response === 0) setImmediate(() => autoUpdater.quitAndInstall(false, true));
   });

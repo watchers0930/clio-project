@@ -147,14 +147,15 @@ function Sidebar({ collapsed = false, onToggle, mobile = false }: SidebarProps) 
         mobile ? 'w-[86vw] max-w-[320px] shadow-2xl' : collapsed ? 'w-[72px]' : 'w-[280px]'
       )}
     >
-      {/* Logo */}
+      {/* Logo — 펼쳤을 때 로고 바로 아래 버전 표시 */}
       <div className={cn(
-        'flex items-center h-14 flex-shrink-0',
-        collapsed && !mobile ? 'justify-center' : 'px-6'
+        'flex flex-col justify-center gap-2.5 min-h-14 flex-shrink-0',
+        collapsed && !mobile ? 'items-center' : 'px-6 py-3'
       )}>
-        <Link href="/dashboard" onClick={mobile ? onToggle : undefined} className="text-[28px] font-light tracking-[0.3em] text-white select-none font-serif hover:text-white/80 transition-colors">
+        <Link href="/dashboard" onClick={mobile ? onToggle : undefined} className="text-[28px] leading-none font-light tracking-[0.3em] text-white select-none font-serif hover:text-white/80 transition-colors">
           {collapsed && !mobile ? 'C' : 'CLIO'}
         </Link>
+        {(!collapsed || mobile) && <VersionLabel />}
       </div>
 
       {/* Nav */}
@@ -228,7 +229,6 @@ function Sidebar({ collapsed = false, onToggle, mobile = false }: SidebarProps) 
             </button>
           )}
         </div>
-        {(!collapsed || mobile) && <VersionLabel />}
       </div>
     </aside>
   );

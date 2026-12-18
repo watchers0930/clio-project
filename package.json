@@ -1,6 +1,6 @@
 {
   "name": "clio-project",
-  "version": "7.131.2",
+  "version": "7.131.3",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -39,7 +39,8 @@
       "repo": "clio-project"
     },
     "nsis": {
-      "artifactName": "${productName}-Setup-${version}.${ext}"
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "include": "installer/installer.nsh"
     }
   },
   "dependencies": {
