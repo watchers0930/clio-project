@@ -26,6 +26,7 @@ const HEAVY_ROUTES = [
   '/api/files/process',
   '/api/templates/analyze',
   '/api/bulk-transfer/extract',
+  '/api/maintenance-fees/import',
   '/api/gmail/sync',
   '/api/cron/gmail-sync',
   '/api/autofill/analyze',

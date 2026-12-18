@@ -1,18 +1,20 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Settings2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileUp, Plus, Settings2 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast';
 import { useConfirmDialog } from '@/hooks/use-confirm-dialog';
 import { useMaintenanceFees } from '@/hooks/use-maintenance-fees';
 import { buildMonthlyView, buildYearlyView } from '@/lib/maintenance-fees/calc';
 import type { FeeEntry, FeeItem } from '@/lib/maintenance-fees/types';
+import type { BillCommitResult } from '@/lib/maintenance-fees/bill-import-types';
 import { MonthlyFeeTable } from './monthly-fee-table';
 import { YearlyFeeTable } from './yearly-fee-table';
 import { FeeTrendChart } from './fee-trend-chart';
 import { FeeEntryModal } from './fee-entry-modal';
 import { FeeItemManager } from './fee-item-manager';
+import { BillImportModal } from './bill-import/bill-import-modal';
 
 type Tab = 'monthly' | 'yearly';
 
@@ -26,10 +28,11 @@ export function MaintenanceFeesView() {
   const [entryModal, setEntryModal] = useState(false);
   const [editingEntry, setEditingEntry] = useState<FeeEntry | null>(null);
   const [itemManager, setItemManager] = useState(false);
+  const [billImport, setBillImport] = useState(false);
   const [deletingEntry, setDeletingEntry] = useState(false); // 기록 삭제 처리 중 — 입력창 잠금
   const toast = useToast();
   const { confirmState, openConfirm, closeConfirm } = useConfirmDialog();
-  const { items, entries, ready, forbidden, error, saveItem, reorderItems, deleteItem, saveEntry, deleteEntry } = useMaintenanceFees(year);
+  const { items, entries, ready, forbidden, error, reload, saveItem, reorderItems, deleteItem, saveEntry, deleteEntry } = useMaintenanceFees(year);
 
   const month = `${year}-${String(monthNo).padStart(2, '0')}`;
   const monthText = `${year}년 ${monthNo}월`;
@@ -48,6 +51,26 @@ export function MaintenanceFeesView() {
   const openEntry = (entry: FeeEntry | null) => {
     setEditingEntry(entry);
     setEntryModal(true);
+  };
+
+  // 저장 응답을 못 받은 채 닫으면 서버에 저장됐을 수 있으므로 목록을 다시 불러온다
+  const closeBillImport = (maybeSaved: boolean) => {
+    setBillImport(false);
+    if (maybeSaved) void reload();
+  };
+
+  // 고지서 저장 후: 그 달의 당월집계로 이동 — 같은 연도면 다시 불러오고, 다른 연도면 연도 변경이 불러온다
+  const finishBillImport = (result: BillCommitResult) => {
+    setBillImport(false);
+    const [y, m] = result.month.split('-').map(Number);
+    setTab('monthly');
+    setMonthNo(m);
+    if (y === year) void reload();
+    else setYear(y);
+    const parts = [`추가 ${result.insertedEntries}건`, `덮어쓰기 ${result.updatedEntries}건`];
+    if (result.createdItems > 0) parts.push(`새 항목 ${result.createdItems}개`);
+    if (result.renamedItems > 0) parts.push(`이름 변경 ${result.renamedItems}개`);
+    toast.success(`${y}년 ${m}월분 관리비를 저장했습니다. (${parts.join(' · ')})`);
   };
 
   const confirmDeleteEntry = (entry: FeeEntry) =>
@@ -109,6 +132,10 @@ export function MaintenanceFeesView() {
               <Settings2 size={15} strokeWidth={1.5} />
               항목 관리
             </button>
+            <button onClick={() => setBillImport(true)} className="flex h-9 items-center gap-1.5 rounded-xl border border-border bg-white px-4 text-[13px] font-medium text-foreground hover:bg-surface-secondary">
+              <FileUp size={15} strokeWidth={1.5} />
+              PDF에서 불러오기
+            </button>
             {tab === 'monthly' && (
               <button onClick={() => openEntry(null)} disabled={!ready} className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-[13px] font-medium text-white hover:bg-primary-dark disabled:opacity-50">
                 <Plus size={15} strokeWidth={1.5} />
@@ -156,6 +183,7 @@ export function MaintenanceFeesView() {
           onManageItems={() => setItemManager(true)}
         />
       )}
+      {billImport && <BillImportModal onClose={closeBillImport} onDone={finishBillImport} />}
       {itemManager && <FeeItemManager items={items} onClose={() => setItemManager(false)} onSave={saveItem} onReorder={reorderItems} onDelete={confirmDeleteItem} />}
       <ConfirmDialog
         open={confirmState.open}

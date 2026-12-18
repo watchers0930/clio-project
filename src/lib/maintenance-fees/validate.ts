@@ -9,7 +9,8 @@ const MONTH_RE = /^(20[0-9]{2})-(0[1-9]|1[0-2])$/;
 const NUMBER_RE = /^-?\d+(\.\d+)?$/; // '0x10'·'1e5'·'1.2.3' 거부
 
 // DB 컬럼 자릿수와 맞춘 상한: usage numeric(15,3), 단가 numeric(15,2), 금액 numeric(15,0)
-const USAGE_MAX = 999_999_999_999.999;
+export const USAGE_MAX = 999_999_999_999.999;
+export const AMOUNT_MAX = 1e13;
 const PRICE_MAX = 1e10;
 const ENTRY_KEYS = ['usage', 'unit_price', 'amount', 'amount_overridden', 'memo'] as const;
 const ITEM_UPDATE_KEYS = ['unit', 'default_unit_price', 'tax_type', 'is_active'] as const;
@@ -37,7 +38,7 @@ function optStr(v: unknown, max: number, label: string): Result<string | null> {
 }
 
 /** 숫자 필드: number 또는 숫자 문자열(쉼표 허용). 빈값→null, 범위·소수 자릿수 검사. */
-function optNum(
+export function optNum(
   v: unknown,
   label: string,
   opts: { min: number; max: number; decimals: number },
@@ -93,7 +94,7 @@ function parseEntryFields(body: Record<string, unknown>): Result<FeeEntryFields>
   if (!usage.ok) return usage;
   const unitPrice = optNum(body.unit_price, '단가', { min: 0, max: PRICE_MAX, decimals: 2 });
   if (!unitPrice.ok) return unitPrice;
-  const amount = optNum(body.amount, '금액', { min: -1e13, max: 1e13, decimals: 0 });
+  const amount = optNum(body.amount, '금액', { min: -AMOUNT_MAX, max: AMOUNT_MAX, decimals: 0 });
   if (!amount.ok) return amount;
   if (body.amount_overridden !== undefined && typeof body.amount_overridden !== 'boolean') {
     return { ok: false, error: '직접 입력 여부가 올바르지 않습니다.' };
