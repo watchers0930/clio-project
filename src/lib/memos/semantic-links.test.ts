@@ -4,7 +4,7 @@ import { pickSemanticLinks } from '@/lib/memos/semantic-links';
 
 const key = (p: { a: string; b: string }) => [p.a, p.b].sort().join('-');
 
-test('기준 미만은 버리고, 메모마다 상위 k 개 — 한쪽이라도 고르면 연결', () => {
+test('기준 미만은 버리고, 서로 상위 k 안에 넣은 쌍만 연결', () => {
   const pairs = [
     { a: 'A', b: 'B', sim: 0.58 },
     { a: 'A', b: 'C', sim: 0.47 },
@@ -12,34 +12,26 @@ test('기준 미만은 버리고, 메모마다 상위 k 개 — 한쪽이라도 
     { a: 'C', b: 'D', sim: 0.30 }, // 기준 미만
     { a: 'B', b: 'C', sim: 0.41 },
   ];
-  const k1 = pickSemanticLinks(pairs, 0.4, 1).map(key).sort();
-  // A→B, B→A(B 최고 0.58), C→A(0.47), D→A(0.45)
-  assert.deepEqual(k1, ['A-B', 'A-C', 'A-D']);
-  const k2 = pickSemanticLinks(pairs, 0.4, 2).map(key).sort();
-  assert.deepEqual(k2, ['A-B', 'A-C', 'A-D', 'B-C']);
+  // k=1: A→B, B→A 서로 → A-B 만. C·D 는 A 를 골랐지만 A 는 B 를 골라 '서로'가 아님
+  assert.deepEqual(pickSemanticLinks(pairs, 0.4, 1).map(key), ['A-B']);
+  // k=2: A→{B,C}, B→{A,C}, C→{A,B}, D→{A} → A-B, A-C, B-C (A-D 는 A 가 고르지 않음)
+  assert.deepEqual(pickSemanticLinks(pairs, 0.4, 2).map(key).sort(), ['A-B', 'A-C', 'B-C']);
   assert.equal(pickSemanticLinks(pairs, 0.6, 3).length, 0);
 });
 
-test('운영 실측 분포(관리자 메모)에서 0.70 기준은 1개, 상위 3개·0.40 은 관련 쌍을 잡는다', () => {
-  const pairs = [
-    { a: 'voice1', b: 'voice2', sim: 0.706 },
-    { a: 'voice1', b: 'ext', sim: 0.582 },
-    { a: 'ext', b: 'mobile', sim: 0.575 },
-    { a: 'voice1', b: 'mobile', sim: 0.54 },
-    { a: 'patent', b: 'insurance', sim: 0.473 },
-    { a: 'x', b: 'y', sim: 0.25 },
-  ];
-  assert.equal(pickSemanticLinks(pairs, 0.7, 99).length, 1);
-  const picked = pickSemanticLinks(pairs, 0.4, 3).map(key);
-  assert.ok(picked.includes('insurance-patent'));
-  assert.ok(!picked.includes('x-y'));
-});
-
-test('메모가 많아도 한 메모가 고르는 연결은 k 개로 묶인다', () => {
+test('허브 메모로 선이 몰려 전부 한 덩어리가 되지 않는다(대장 메모 실측 반례)', () => {
+  // hub 와 50개가 모두 비슷 — 한쪽만 골라도 연결하면 50개 선이 hub 로 몰렸다
   const pairs = Array.from({ length: 50 }, (_, i) => ({ a: 'hub', b: `n${i}`, sim: 0.5 + i / 1000 }));
   const picked = pickSemanticLinks(pairs, 0.4, 3);
-  // hub 가 고른 3개 + 각 n 이 hub 를 고름(각자 유일 후보) → 50 개(그물은 n 쪽 선택)
-  assert.equal(picked.length, 50);
-  const hubChosen = [...pairs].sort((x, y) => y.sim - x.sim).slice(0, 3).map(key);
-  hubChosen.forEach((k) => assert.ok(picked.map(key).includes(k)));
+  assert.equal(picked.length, 3); // hub 가 고른 3개만(각 n 은 hub 를 골랐고 hub 도 그들을 고름)
+  picked.forEach((p) => assert.ok(p.sim >= 0.547));
+});
+
+test('한 메모의 연결은 k 개를 넘지 않는다', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `m${i}`);
+  const pairs = ids.flatMap((a, i) => ids.slice(i + 1).map((b, j) => ({ a, b, sim: 0.4 + ((i * 7 + j * 3) % 50) / 100 })));
+  const picked = pickSemanticLinks(pairs, 0.4, 3);
+  const deg = new Map<string, number>();
+  picked.forEach((p) => { deg.set(p.a, (deg.get(p.a) ?? 0) + 1); deg.set(p.b, (deg.get(p.b) ?? 0) + 1); });
+  deg.forEach((d) => assert.ok(d <= 3));
 });

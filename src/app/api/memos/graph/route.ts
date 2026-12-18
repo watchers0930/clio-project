@@ -66,7 +66,7 @@ function titleOverlapScore(titleA: string, titleB: string): number {
 }
 
 const TITLE_THRESHOLD = 0.15;
-// 의미 연결: 메모마다 가장 비슷한 상위 3개(0.40 이상) — 고정 기준 0.70 은 운영 실측에서 의미 연결 0개(lib/memos/semantic-links)
+// 의미 연결: 서로 상위 3개(0.40 이상) — 사용자마다 유사도 분포가 달라 고정 기준이 안 맞음(lib/memos/semantic-links)
 const SEMANTIC_MIN = 0.40;
 const SEMANTIC_TOP_K = 3;
 

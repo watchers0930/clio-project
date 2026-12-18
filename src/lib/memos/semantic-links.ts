@@ -1,10 +1,11 @@
 /**
- * 메모 그래프 의미 연결 고르기 — 메모마다 가장 비슷한 상위 topK 개(minSim 이상)를 고르고,
- * 두 메모 중 한쪽이라도 상대를 고르면 연결한다.
+ * 메모 그래프 의미 연결 고르기 — 두 메모가 '서로' 상대를 가장 비슷한 상위 topK 개(minSim 이상) 안에 넣을 때만 연결한다.
  *
- * 왜 고정 기준(0.70)이 아닌가: text-embedding 유사도는 운영 메모 기준 중앙값 0.25, 내용상 관련 있는 쌍이 0.45~0.6대라
- * 0.70 으로는 의미 연결이 사실상 0개였다(12-18 운영 21개 메모 실측). 상위 k 방식은 메모가 늘어도
- * 메모 하나가 고르는 연결 수가 topK 로 묶여 선이 폭증하지 않는다(옵시디언처럼 성긴 그물).
+ * 왜 고정 기준(0.70)이 아닌가: 사용자마다 유사도 분포가 크게 다르다(12-18 운영 실측 — 관리자 메모 21개 중앙값 0.25 라
+ * 0.70 으로는 의미 연결 0개, 대장 메모 22개는 중앙값 0.42).
+ * 왜 '서로'인가: 한쪽만 골라도 연결하면 비슷한 메모가 많은 사용자는 허브로 선이 몰려 전부 한 덩어리가 된다
+ * (대장 메모 22개: 한쪽 상위3 → 선 42·덩어리 1개(22개 전부) / 서로 상위3 → 선 22·덩어리 6·5·4·3·고립 4, 기존 0.70 → 선 16·고립 8).
+ * 상대 기준이라 분포가 다른 사용자도 따로 조정하지 않고, 메모 하나의 연결은 topK 개를 넘지 않는다.
  */
 export interface SimilarityPair {
   a: string;
@@ -19,9 +20,10 @@ export function pickSemanticLinks(pairs: SimilarityPair[], minSim: number, topK:
     (byNode.get(p.a) ?? byNode.set(p.a, []).get(p.a)!).push(p);
     (byNode.get(p.b) ?? byNode.set(p.b, []).get(p.b)!).push(p);
   }
-  const chosen = new Set<SimilarityPair>();
+  // 각 메모가 고른 상위 topK — 같은 쌍을 양쪽이 모두 고르면(2번) 연결
+  const votes = new Map<SimilarityPair, number>();
   byNode.forEach((list) => {
-    [...list].sort((x, y) => y.sim - x.sim).slice(0, topK).forEach((p) => chosen.add(p));
+    [...list].sort((x, y) => y.sim - x.sim).slice(0, topK).forEach((p) => votes.set(p, (votes.get(p) ?? 0) + 1));
   });
-  return [...chosen].sort((x, y) => y.sim - x.sim);
+  return [...votes].filter(([, n]) => n >= 2).map(([p]) => p).sort((x, y) => y.sim - x.sim);
 }
