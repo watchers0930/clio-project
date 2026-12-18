@@ -10,8 +10,8 @@ const path = require('path');
  *  - 대화방이 여러 개면 창 하나에 모아 '가장 최근 보낸 사람 + 건수'로 보인다
  */
 // 창 크기 = 카드 + 그림자 자리(창은 투명, 카드 둘레 여백은 message-popup.css body padding)
-const WIDTH = 388;
-const HEIGHT = 200;
+const WIDTH = 444;
+const HEIGHT = 284;
 const MARGIN = 4;
 const NAME_MAX = 40;
 const PREVIEW_MAX = 121;
