@@ -7,6 +7,8 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChan
   onChange: (value: string) => void;
   /** true면 줄바꿈 입력을 막고(Enter 무시·붙여넣은 줄바꿈은 공백) 화면에서만 접어 보여준다 */
   singleLine?: boolean;
+  /** 이 높이(px)까지만 늘어나고 넘치면 칸 안에서 스크롤(없으면 끝없이 늘어남 — 기존 동작) */
+  maxHeight?: number;
 };
 
 /**
@@ -16,7 +18,7 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChan
  * globals.css 의 textarea 규칙(min-height 120px·padding)은 @layer 밖이라 클래스로 못 덮으므로
  * 최소 높이는 여기서 inline 으로 풀고, padding·줄 간격은 호출부가 style 로 넘긴다.
  */
-export function AutoGrowTextarea({ value, onChange, singleLine = false, style, onKeyDown, ...rest }: Props) {
+export function AutoGrowTextarea({ value, onChange, singleLine = false, maxHeight, style, onKeyDown, ...rest }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
@@ -24,7 +26,10 @@ export function AutoGrowTextarea({ value, onChange, singleLine = false, style, o
     if (!el) return;
     const fit = () => {
       el.style.height = 'auto';
-      el.style.height = `${el.scrollHeight}px`;
+      const full = el.scrollHeight;
+      const capped = maxHeight !== undefined && full > maxHeight;
+      el.style.height = `${capped ? maxHeight : full}px`;
+      el.style.overflowY = capped ? 'auto' : 'hidden';
     };
     fit();
     if (typeof ResizeObserver === 'undefined') return;
@@ -37,7 +42,7 @@ export function AutoGrowTextarea({ value, onChange, singleLine = false, style, o
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [value]);
+  }, [value, maxHeight]);
 
   return (
     <textarea
@@ -45,7 +50,7 @@ export function AutoGrowTextarea({ value, onChange, singleLine = false, style, o
       ref={ref}
       rows={1}
       value={value}
-      style={{ minHeight: 0, ...style, resize: 'none', overflow: 'hidden' }}
+      style={{ minHeight: 0, ...style, resize: 'none', overflowX: 'hidden' }}
       onKeyDown={(e) => {
         if (singleLine && e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault();
         onKeyDown?.(e);
