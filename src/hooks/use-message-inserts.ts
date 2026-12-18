@@ -53,7 +53,10 @@ export function useMessageInserts(
         }
         // 다시 가입되면 알린다(콜백이 오지 않는 경우 대비해 채널 상태로도 확인)
         if (!rejoinTimer) {
-          rejoinTimer = setInterval(() => { if (channel?.state === 'joined') report('ok'); }, REJOIN_CHECK_MS);
+          // 오프라인 중에는 '연결됨'으로 보지 않는다 — 끊긴 직후엔 소켓이 아직 살아 있는 것처럼 보인다(하트비트 시간 초과까지 25~50초)
+          rejoinTimer = setInterval(() => {
+            if (navigator.onLine !== false && channel?.state === 'joined') report('ok');
+          }, REJOIN_CHECK_MS);
         }
         return;
       }
@@ -92,8 +95,13 @@ export function useMessageInserts(
       authListener = data.subscription;
     })();
 
+    // Wi‑Fi 끊김 등은 브라우저가 바로 알려 준다 — 실시간 연결의 하트비트 시간 초과(25~50초)를 기다리지 않고 '끊김'으로
+    const onOffline = () => report('lost');
+    window.addEventListener('offline', onOffline);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('offline', onOffline);
       if (rejoinTimer) clearInterval(rejoinTimer);
       authListener?.unsubscribe();
       if (channel) supabase.removeChannel(channel);
