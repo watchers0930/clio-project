@@ -130,18 +130,30 @@ export function useMemoGraphPainter({
       const cx = hull.reduce((s, p) => s + p.x, 0) / hull.length;
       const cy = hull.reduce((s, p) => s + p.y, 0) / hull.length;
       const pad = 20;
-      const expanded = hull.map((p) => {
-        const dx = p.x - cx, dy = p.y - cy;
-        const len = Math.sqrt(dx * dx + dy * dy) || 1;
-        return { x: p.x + (dx / len) * pad, y: p.y + (dy / len) * pad };
-      });
 
-      ctx.beginPath();
-      ctx.moveTo(expanded[0].x, expanded[0].y);
-      for (let i = 1; i < expanded.length; i++) ctx.lineTo(expanded[i].x, expanded[i].y);
-      ctx.closePath();
-      ctx.fillStyle = hullColor();
-      ctx.fill();
+      if (hull.length === 2) {
+        // 두 메모 묶음·일직선 묶음은 면적 0이라 fill이 안 보인다 → 끝이 둥근 굵은 띠(폭 = 여백 2배)
+        ctx.beginPath();
+        ctx.moveTo(hull[0].x, hull[0].y);
+        ctx.lineTo(hull[1].x, hull[1].y);
+        ctx.strokeStyle = hullColor();
+        ctx.lineWidth = pad * 2;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+      } else {
+        const expanded = hull.map((p) => {
+          const dx = p.x - cx, dy = p.y - cy;
+          const len = Math.sqrt(dx * dx + dy * dy) || 1;
+          return { x: p.x + (dx / len) * pad, y: p.y + (dy / len) * pad };
+        });
+        ctx.beginPath();
+        ctx.moveTo(expanded[0].x, expanded[0].y);
+        for (let i = 1; i < expanded.length; i++) ctx.lineTo(expanded[i].x, expanded[i].y);
+        ctx.closePath();
+        ctx.fillStyle = hullColor();
+        ctx.fill();
+      }
 
       if (cluster.name) {
         ctx.font = `500 4.5px "Paperlogy", "Noto Sans KR", sans-serif`;

@@ -3,43 +3,22 @@
 import { csrfFetch } from './csrf-client';
 import { useState, useEffect, useMemo } from 'react';
 import type { ClusterInfo, GraphLink, ForceGraphNode } from '@/types/memo-graph';
+import { detectCommunities } from '@/lib/memos/graph-communities';
 
 const clusterNameCache = new Map<string, ClusterInfo[]>();
 const pendingClusterRequests = new Map<string, Promise<ClusterInfo[]>>();
 
+/** 클러스터 = 촘촘하게 엮인 무리(lib/memos/graph-communities) — force-graph가 source/target을 노드 객체로 바꿔 넣어도 id로 읽는다 */
 function detectClusters(
   nodes: { id: string }[],
   links: GraphLink[],
 ): ClusterInfo[] {
-  const parent: Record<string, string> = {};
-  nodes.forEach((n) => { parent[n.id] = n.id; });
-
-  function find(x: string): string {
-    if (parent[x] !== x) parent[x] = find(parent[x]);
-    return parent[x];
-  }
-  function union(a: string, b: string) {
-    const ra = find(a), rb = find(b);
-    if (ra !== rb) parent[ra] = rb;
-  }
-
-  links
-    .forEach((l) => {
-      const src = typeof l.source === 'string' ? l.source : (l.source as ForceGraphNode).id;
-      const tgt = typeof l.target === 'string' ? l.target : (l.target as ForceGraphNode).id;
-      union(src, tgt);
-    });
-
-  const groups: Record<string, string[]> = {};
-  nodes.forEach((n) => {
-    const root = find(n.id);
-    if (!groups[root]) groups[root] = [];
-    groups[root].push(n.id);
-  });
-
-  return Object.values(groups)
-    .filter((ids) => ids.length >= 2)
-    .map((clusterIds) => ({ clusterIds }));
+  const edges = links.map((l) => ({
+    a: typeof l.source === 'string' ? l.source : (l.source as ForceGraphNode).id,
+    b: typeof l.target === 'string' ? l.target : (l.target as ForceGraphNode).id,
+    w: l.similarity,
+  }));
+  return detectCommunities(nodes.map((n) => n.id), edges).map((clusterIds) => ({ clusterIds }));
 }
 
 function normalizeClusters(clusters: ClusterInfo[]): ClusterInfo[] {
