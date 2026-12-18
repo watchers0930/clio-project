@@ -74,6 +74,9 @@ function registerMessagePopup({ isClioSender, isClioUrl, getMainWindow, showMain
       transparent: true,
       hasShadow: false,
       backgroundColor: '#00000000',
+      // 맥: 패널 형식이어야 전체화면 앱(분할 화면 포함) 위와 모든 데스크탑에 보인다 — 일반 창은 전체화면 모니터에서 안 보였다(대장 보조 모니터 실측).
+      // 패널은 원래 모든 데스크탑에 보이므로 setVisibleOnAllWorkspaces(부를 때마다 Dock 을 잠깐 숨김)는 쓰지 않는다
+      ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
       title: 'CLIO 새 메시지',
       webPreferences: {
         preload: path.join(__dirname, 'message-popup-preload.js'),
@@ -82,9 +85,8 @@ function registerMessagePopup({ isClioSender, isClioUrl, getMainWindow, showMain
         sandbox: true,
       },
     });
-    // 다른 프로그램·작업 표시줄보다 위(pop-up-menu 이상), 맥은 전체화면 앱 위에도
+    // 다른 프로그램·작업 표시줄보다 위(pop-up-menu 이상)
     popup.setAlwaysOnTop(true, 'screen-saver');
-    if (process.platform === 'darwin') popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     popup.webContents.on('will-navigate', (event) => event.preventDefault());
     popup.webContents.once('did-finish-load', () => {
